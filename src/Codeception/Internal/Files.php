@@ -19,6 +19,12 @@ final class Files
         }, $patterns));
     }
 
+    /** Whether a link leads back to a directory that contains it. */
+    public static function isLoop(string $directory): bool
+    {
+        return is_link($directory) && ($target = realpath($directory)) && ($parent = realpath(dirname($directory))) && str_starts_with(self::unify($parent), self::unify($target));
+    }
+
     /** @return string[] */
     public static function matchingInProject(string $pattern): array
     {

@@ -35,7 +35,9 @@ class Unit implements LoaderInterface
                 }
                 continue;
             }
-            foreach ($reflection->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+            // PHPUnit adds hundreds of methods to each class
+            foreach (array_diff(get_class_methods($class), get_class_methods(TestCase::class)) as $name) {
+                $method = new \ReflectionMethod($class, $name);
                 if (!self::isTest($method)) {
                     continue;
                 }
