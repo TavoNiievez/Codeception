@@ -54,6 +54,9 @@ class ErrorHandler implements EventSubscriberInterface
 
     public function errorHandler(int $level, string $message, string $file, int $line): bool
     {
+        if ($level === E_USER_DEPRECATED && $file === dirname(__DIR__) . DIRECTORY_SEPARATOR . 'Step.php') {
+            return true; // the actor has the attribute of the action, too, and knows the line in the test
+        }
         $level === E_USER_DEPRECATED && PhpUnit::addDeprecation($message);
         $isDeprecation = (bool) ($level & (E_DEPRECATED | E_USER_DEPRECATED));
         if (!(($isDeprecation ? $this->level : $this->level & error_reporting()) & $level)) {
