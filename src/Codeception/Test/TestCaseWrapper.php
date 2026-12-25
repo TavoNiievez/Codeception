@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Codeception\Test;
 
 use Codeception\Internal\Attributes;
+use Codeception\Scenario;
 use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\Util\ReflectionHelper;
 use PHPUnit\Framework\AssertionFailedError;
@@ -17,7 +18,7 @@ class TestCaseWrapper extends Test
     private static array $results = [];
 
     /** @param array<string, list<mixed>>|null $params */
-    public function __construct(private readonly TestCase $testCase, ?array $params = null)
+    public function __construct(private TestCase $testCase, ?array $params = null)
     {
         $this->metadata = $testCase instanceof Unit ? $testCase->getMetadata() : new Metadata();
         $this->metadata->setName($testCase->name());
@@ -32,6 +33,23 @@ class TestCaseWrapper extends Test
     public function getTestCase(): TestCase
     {
         return $this->testCase;
+    }
+
+    /** Lets go of the test case and of its properties. Whoever still asks for it gets a new one with the same result. */
+    public function release(): void
+    {
+        $case = $this->testCase;
+        [$name, $dataName, $data, $status, $assertions] = [$case->name(), $case->dataName(), $case->providedData(), $case->status(), $case->numberOfAssertionsPerformed()];
+        [$metadata, $scenario] = [$this->metadata, $case instanceof Unit ? $case->getScenario() : null];
+        $this->testCase = $ghost = new \ReflectionClass($case)->newLazyGhost(static function (TestCase $case) use ($name, $dataName, $data, $status, $assertions, $metadata, $scenario): void {
+            $case->__construct($name);
+            $case->setData($dataName, $data);
+            $case->addToAssertionCount($assertions);
+            \Closure::bind(static fn() => $case->status = $status, null, TestCase::class)();
+            $case instanceof Unit && \Closure::bind(static fn() => [$case->metadata, $case->scenario] = [$metadata, $scenario], null, Unit::class)();
+        });
+        // the actor in a property of the former test case refers to the scenario
+        $scenario && $ghost instanceof Unit && \Closure::bind(static fn() => $scenario->test = $ghost, null, Scenario::class)();
     }
 
     public function prepare(): void
@@ -112,7 +130,7 @@ class TestCaseWrapper extends Test
         return method_exists($class, $dependency) ? "$class:$dependency" : str_replace('::', ':', $dependency);
     }
 
-    public function getScenario(): ?\Codeception\Scenario
+    public function getScenario(): ?Scenario
     {
         return $this->testCase instanceof ScenarioDriven || $this->testCase instanceof Unit ? $this->testCase->getScenario() : null;
     }
