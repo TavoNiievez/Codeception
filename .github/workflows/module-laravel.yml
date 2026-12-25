@@ -1,0 +1,102 @@
+name: probe module-laravel
+'on':
+  push:
+    branches:
+    - claude/gracious-meitner-7k4unv
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php:
+        - '8.2'
+        - '8.3'
+        - '8.4'
+        laravel:
+        - '10'
+        - '11'
+        - '12'
+        include:
+        - laravel: '10'
+          symfony: ^6.4
+          advisories-block: '0'
+        - laravel: '11'
+          symfony: ^7.0
+          advisories-block: '0'
+        - laravel: '12'
+          symfony: ^7.0
+      fail-fast: false
+    env:
+      COMPOSER_POLICY_ADVISORIES_BLOCK: ${{ matrix.advisories-block || '1' }}
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        repository: Codeception/module-laravel
+        ref: main
+        persist-credentials: false
+    - name: Apply the fix
+      run: for p in $(curl -fsSL https://raw.githubusercontent.com/TavoNiievez/Codeception/$GITHUB_SHA/fixes/module-laravel/list); do curl -fsSL https://raw.githubusercontent.com/TavoNiievez/Codeception/$GITHUB_SHA/fixes/module-laravel/$p | git apply -v; done
+    - name: Setup PHP
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: ${{ matrix.php }}
+        tools: composer:v2
+        extensions: ctype, iconv, intl, json, mbstring, pdo, pdo_sqlite
+        coverage: none
+    - name: Set Laravel version reference
+      run: echo "LV_REF=${MATRIX_LARAVEL%.*}" >> $GITHUB_ENV
+      env:
+        MATRIX_LARAVEL: ${{ matrix.laravel }}
+    - name: Checkout Laravel ${{ env.LV_REF }} Sample
+      uses: actions/checkout@v4
+      with:
+        repository: codeception/laravel-module-tests
+        path: framework-tests
+        ref: ${{ env.LV_REF }}.x
+    - name: Get composer cache directory
+      id: composer-cache
+      run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+    - name: Cache composer dependencies
+      uses: actions/cache@v3
+      with:
+        path: ${{ steps.composer-cache.outputs.dir }}
+        key: ${{ runner.os }}-${{ matrix.php }}-composer-${{ hashFiles('composer.json') }}
+        restore-keys: ${{ runner.os }}-${{ matrix.php }}-composer-
+    - name: Install PHPUnit 11
+      run: composer require --dev --no-update "phpunit/phpunit=^11.0"
+    - name: Install dependencies
+      run: 'composer require "symfony/browser-kit:${{ matrix.symfony }}" "symfony/console:${{ matrix.symfony }}" --no-update
+
+        composer require codeception/module-asserts="3.*" --no-update
+
+        composer update --prefer-dist --no-progress --no-dev
+
+        '
+    - name: Validate composer.json and composer.lock
+      run: composer validate --strict
+      working-directory: framework-tests
+    - name: Install Laravel Sample
+      run: 'composer remove codeception/module-laravel --dev --no-update
+
+        composer require phpunit/phpunit:^11.0 --dev --no-update
+
+        composer update --no-progress
+
+        '
+      working-directory: framework-tests
+    - name: Prepare the test environment
+      run: 'cp .env.testing .env
+
+        php artisan config:cache
+
+        touch database/database.sqlite
+
+        php artisan migrate --seed --env=testing --force
+
+        '
+      working-directory: framework-tests
+    - name: Run test suite
+      run: php vendor/bin/codecept run Functional -c framework-tests
+permissions:
+  contents: read

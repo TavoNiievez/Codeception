@@ -1,0 +1,54 @@
+From c932aa990857ec676ee45e2af198ee4423a8a18c Mon Sep 17 00:00:00 2001
+From: Aaron Gustavo Nieves <64917965+TavoNiievez@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 22:33:13 -0500
+Subject: [PATCH 1/2] Find null and empty strings by XPath with current PHP
+ versions
+
+Setting nodeValue to an empty string no longer creates a text node since PHP 8.2.37 and 8.4.29.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TGyD5QNNSxdP4sUHV7hqvv
+---
+ src/Codeception/Util/JsonArray.php            | 4 ++--
+ tests/unit/Codeception/Util/JsonArrayTest.php | 7 +++++++
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/src/Codeception/Util/JsonArray.php b/src/Codeception/Util/JsonArray.php
+index 288d827..7c3131d 100644
+--- a/src/Codeception/Util/JsonArray.php
++++ b/src/Codeception/Util/JsonArray.php
+@@ -138,11 +138,11 @@ class JsonArray
+                 $subNode->setAttribute('type', 'number');
+                 break;
+             case 'NULL':
+-                $subNode->nodeValue = '';
++                $subNode->appendChild($subNode->ownerDocument->createTextNode(''));
+                 $subNode->setAttribute('type', 'null');
+                 break;
+             default:
+-                $subNode->nodeValue = htmlspecialchars((string) $value);
++                $subNode->appendChild($subNode->ownerDocument->createTextNode((string) $value));
+                 $subNode->setAttribute('type', 'string');
+                 break;
+         }
+diff --git a/tests/unit/Codeception/Util/JsonArrayTest.php b/tests/unit/Codeception/Util/JsonArrayTest.php
+index 5343421..23e021d 100644
+--- a/tests/unit/Codeception/Util/JsonArrayTest.php
++++ b/tests/unit/Codeception/Util/JsonArrayTest.php
+@@ -58,6 +58,13 @@ final class JsonArrayTest extends Unit
+         $this->assertEquals(1, $jsonArray->evaluateXPath("count(//null[text() = ''])"));
+         $this->assertEquals(1, $jsonArray->evaluateXPath("count(//string[@type = 'string'])"));
+     }
++
++    public function testXPathOfEmptyAndSpecialStrings()
++    {
++        $jsonArray = new JsonArray('{"empty": "", "special": "a < b & \\"c\\""}');
++        $this->assertEquals(1, $jsonArray->evaluateXPath("count(//empty[text() = ''])"));
++        $this->assertSame('a < b & "c"', $jsonArray->evaluateXPath('string(//special)'));
++    }
+       
+     public function testXPathLocation()
+     {
+-- 
+2.43.0
+

@@ -1,0 +1,51 @@
+name: probe module-rest
+'on':
+  push:
+    branches:
+    - claude/gracious-meitner-7k4unv
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSER_ROOT_VERSION: 3.99.99
+    strategy:
+      matrix:
+        php:
+        - '8.2'
+        - '8.3'
+        - '8.4'
+        - '8.5'
+        composer-options:
+        - ''
+        - --prefer-lowest
+      fail-fast: false
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v6
+      with:
+        repository: Codeception/module-rest
+        ref: master
+        persist-credentials: false
+    - name: Apply the fix
+      run: for p in $(curl -fsSL https://raw.githubusercontent.com/TavoNiievez/Codeception/$GITHUB_SHA/fixes/module-rest/list); do curl -fsSL https://raw.githubusercontent.com/TavoNiievez/Codeception/$GITHUB_SHA/fixes/module-rest/$p | git apply -v; done
+    - name: Setup PHP != 8.5
+      if: ${{ matrix.php != '8.5' }}
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: ${{ matrix.php }}
+        coverage: none
+    - name: Setup PHP 8.5
+      if: ${{ matrix.php == '8.5' }}
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: ${{ matrix.php }}
+        coverage: none
+        ini-values: register_argc_argv=1
+    - name: Validate composer.json and composer.lock
+      run: composer validate
+    - name: Install dependencies
+      run: composer update --prefer-dist --no-progress --no-interaction --no-suggest ${{ matrix.composer-options }}
+    - name: Run test suite
+      run: php vendor/bin/codecept run
+permissions:
+  contents: read

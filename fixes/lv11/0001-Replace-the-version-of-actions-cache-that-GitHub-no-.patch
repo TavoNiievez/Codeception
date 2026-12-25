@@ -1,0 +1,38 @@
+From 50a91301b47f7197b9b1dce3582cd4b4d2771405 Mon Sep 17 00:00:00 2001
+From: Aaron Gustavo Nieves <64917965+TavoNiievez@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 22:33:13 -0500
+Subject: [PATCH] Replace the version of actions/cache that GitHub no longer
+ runs, and allow Laravel 11
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TGyD5QNNSxdP4sUHV7hqvv
+---
+ .github/workflows/laravel.yml | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/.github/workflows/laravel.yml b/.github/workflows/laravel.yml
+index 6ad9c76..bb77063 100644
+--- a/.github/workflows/laravel.yml
++++ b/.github/workflows/laravel.yml
+@@ -37,7 +37,7 @@ jobs:
+         run: echo "::set-output name=dir::$(composer config cache-files-dir)"
+ 
+       - name: Cache composer dependencies
+-        uses: actions/cache@v2.1.7
++        uses: actions/cache@v4
+         with:
+           path: ${{ steps.composer-cache.outputs.dir }}
+           key: ${{ runner.os }}-${{ matrix.php-versions }}-composer-${{ hashFiles('composer.json') }}
+@@ -45,6 +45,9 @@ jobs:
+ 
+       - name: Install Composer dependencies
+         run: composer update --no-progress
++        env:
++          # Laravel 11 has open security advisories, which Composer blocks by default
++          COMPOSER_POLICY_ADVISORIES_BLOCK: 0
+ 
+       - name: Set up Laravel environment
+         run: |
+-- 
+2.43.0
+

@@ -1,0 +1,41 @@
+From 7049b2ef491093b119b5d2afe2a15d756f4ef533 Mon Sep 17 00:00:00 2001
+From: Aaron Gustavo Nieves <64917965+TavoNiievez@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 22:33:13 -0500
+Subject: [PATCH] Fix the errors that PHPStan reports in tests
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TGyD5QNNSxdP4sUHV7hqvv
+---
+ phpstan.neon                                    | 2 +-
+ tests/unit/Codeception/Module/Doctrine2Test.php | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/phpstan.neon b/phpstan.neon
+index 8e5cec5..7f10fb9 100644
+--- a/phpstan.neon
++++ b/phpstan.neon
+@@ -7,7 +7,7 @@ parameters:
+     analyse:
+         - tests/data/doctrine_fixtures/TestFixture1.php
+         - tests/data/doctrine_fixtures/TestFixture2.php
+-        - tests/_support/UnitTester.php
++        - tests/_support
+   reportUnmatchedIgnoredErrors: true
+   treatPhpDocTypesAsCertain: false
+   ignoreErrors:
+diff --git a/tests/unit/Codeception/Module/Doctrine2Test.php b/tests/unit/Codeception/Module/Doctrine2Test.php
+index 2846a4f..9394dc5 100644
+--- a/tests/unit/Codeception/Module/Doctrine2Test.php
++++ b/tests/unit/Codeception/Module/Doctrine2Test.php
+@@ -595,7 +595,7 @@ final class DoctrineTest extends Unit
+         $e1 = new PlainEntity();
+         $e2 = new PlainEntity();
+         $this->module->haveFakeRepository(PlainEntity::class, [
+-            'findBy' => [$e1, $e2],
++            'findBy' => static fn(): array => [$e1, $e2],
+         ]);
+ 
+         $entities = $this->em->getRepository(PlainEntity::class)->findBy(['name' => 'test']);
+-- 
+2.43.0
+

@@ -1,0 +1,41 @@
+From a67e1dec7b5685f9575b4523d30e0c8dcd43bdd0 Mon Sep 17 00:00:00 2001
+From: Aaron Gustavo Nieves <64917965+TavoNiievez@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 22:33:13 -0500
+Subject: [PATCH 2/2] Don't download a JSON schema in tests
+
+json-schema 5 only contains draft 3 and 4, and json-schema.org refuses its requests for others.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TGyD5QNNSxdP4sUHV7hqvv
+---
+ tests/data/schemas/basic-schema.json   | 2 +-
+ tests/data/schemas/complex-schema.json | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/tests/data/schemas/basic-schema.json b/tests/data/schemas/basic-schema.json
+index debbc71..0dfa13c 100644
+--- a/tests/data/schemas/basic-schema.json
++++ b/tests/data/schemas/basic-schema.json
+@@ -1,6 +1,6 @@
+ {
+   "$id": "https://example.com/person.schema.json",
+-  "$schema": "https://json-schema.org/draft-07/schema#",
++  "$schema": "http://json-schema.org/draft-04/schema#",
+   "title": "Person",
+   "type": "object",
+   "properties": {
+diff --git a/tests/data/schemas/complex-schema.json b/tests/data/schemas/complex-schema.json
+index 2552c15..aecfa04 100644
+--- a/tests/data/schemas/complex-schema.json
++++ b/tests/data/schemas/complex-schema.json
+@@ -1,6 +1,6 @@
+ {
+   "$id": "https://example.com/arrays.schema.json",
+-  "$schema": "https://json-schema.org/draft-07/schema#",
++  "$schema": "http://json-schema.org/draft-04/schema#",
+   "description": "A representation of a person, company, organization, or place",
+   "type": "object",
+   "properties": {
+-- 
+2.43.0
+

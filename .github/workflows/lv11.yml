@@ -1,0 +1,62 @@
+name: probe lv11
+'on':
+  push:
+    branches:
+    - claude/gracious-meitner-7k4unv
+env:
+  APP_ENV: test
+jobs:
+  laravel:
+    name: Laravel 11 (PHP ${{ matrix.php-versions }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php-versions:
+        - '8.2'
+        - '8.3'
+        - '8.4'
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+      with:
+        repository: Codeception/laravel-module-tests
+        ref: 11.x
+        persist-credentials: false
+    - name: Apply the fix
+      run: for p in $(curl -fsSL https://raw.githubusercontent.com/TavoNiievez/Codeception/$GITHUB_SHA/fixes/lv11/list); do curl -fsSL https://raw.githubusercontent.com/TavoNiievez/Codeception/$GITHUB_SHA/fixes/lv11/$p | git apply -v; done
+    - name: Setup PHP
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: ${{ matrix.php-versions }}
+        tools: composer:v2
+        extensions: ctype, iconv, intl, json, mbstring, pdo, pdo_sqlite, fileinfo
+      env:
+        update: 'true'
+    - name: Get composer cache directory
+      id: composer-cache
+      run: echo "::set-output name=dir::$(composer config cache-files-dir)"
+    - name: Cache composer dependencies
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.composer-cache.outputs.dir }}
+        key: ${{ runner.os }}-${{ matrix.php-versions }}-composer-${{ hashFiles('composer.json') }}
+        restore-keys: ${{ runner.os }}-${{ matrix.php-versions }}-composer-
+    - name: Install Composer dependencies
+      run: composer update --no-progress
+      env:
+        COMPOSER_POLICY_ADVISORIES_BLOCK: '0'
+    - name: Set up Laravel environment
+      run: 'cp .env.testing .env
+
+        php artisan config:cache
+
+        touch database/database.sqlite
+
+        php artisan migrate --seed --env=testing --force
+
+        '
+    - name: Run functional tests
+      run: vendor/bin/codecept run Functional
+permissions:
+  contents: read
