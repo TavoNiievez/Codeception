@@ -12,6 +12,8 @@ use Codeception\TestInterface;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Metadata\Api\CodeCoverage;
 use SebastianBergmann\CodeCoverage\Test\Target\TargetCollection;
+use SebastianBergmann\CodeCoverage\Test\TestSize;
+use SebastianBergmann\CodeCoverage\Test\TestSize\TestSize as LegacyTestSize;
 use SebastianBergmann\CodeCoverage\Test\TestStatus;
 use SebastianBergmann\CodeCoverage\Test\TestStatus\TestStatus as LegacyTestStatus;
 
@@ -71,7 +73,12 @@ abstract class Test implements TestInterface, Descriptive, Reported
     public function codeCoverageStart(): void
     {
         if ($this->getLinesToBeCovered() !== false) {
-            PhpCodeCoverageFactory::build()->start(Descriptor::getTestSignatureUnique($this) ?: static::class);
+            $size = array_find(['large', 'medium', 'small'], fn(string $size) => in_array($size, $this->getMetadata()->getGroups(), true)) ?? 'unknown';
+            PhpCodeCoverageFactory::build()->start(
+                Descriptor::getTestSignatureUnique($this) ?: static::class,
+                // an enumeration since php-code-coverage 14
+                class_exists(LegacyTestSize::class) ? LegacyTestSize::$size() : TestSize::from($size),
+            );
         }
     }
 
