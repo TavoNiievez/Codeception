@@ -1,0 +1,26 @@
+name: probe
+on:
+  push:
+    branches: ['claude/gracious-meitner-7k4unv']
+permissions:
+  contents: read
+jobs:
+  rest:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSER_ROOT_VERSION: 3.99.99
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.4']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: Codeception/module-rest
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - run: composer update --prefer-dist --no-progress --no-interaction --no-suggest --prefer-lowest
+      - run: php vendor/bin/codecept run
