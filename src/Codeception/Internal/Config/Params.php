@@ -81,4 +81,15 @@ final class Params
         }
         return $params;
     }
+
+    /**
+     * What a process inherits, and the values of .env files, which are only in $_ENV.
+     * As a list of `name=value`, because proc_open() leaves out empty values otherwise.
+     */
+    public static function environment(): array
+    {
+        // Symfony applications would replace the variables it lists by the values of their own files
+        $variables = array_filter(array_diff_key($_ENV, ['SYMFONY_DOTENV_VARS' => 1]), is_scalar(...)) + getenv();
+        return array_map(static fn(int|string $name, mixed $value) => "$name=$value", array_keys($variables), $variables);
+    }
 }
