@@ -56,7 +56,7 @@ composer require --dev "codeception/codeception:6.0.0-RC2 as 5.4.0" codeception/
 
 The alias stays at this version, so raise it with each release. The modules asserts, cli, db, doctrine, filesystem, laravel, phpbrowser, rest, symfony and webdriver don't need one.
 
-Features written in Gherkin (`.feature` files) need another package, which Codeception 5 installed by itself:
+Projects with `.feature` files also need:
 
 ```bash
 composer require --dev behat/gherkin

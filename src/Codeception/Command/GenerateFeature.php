@@ -34,6 +34,6 @@ class GenerateFeature extends Generator
               Scenario: try $title
 
             GHERKIN, 'Feature');
-        Gherkin::isAvailable() || $output->writeln("\n<comment>" . Gherkin::howToInstall("It can't be run yet") . '</comment>');
+        Gherkin::isAvailable() || $output->writeln('<comment>' . Gherkin::howToInstall('It') . '</comment>');
     }
 }

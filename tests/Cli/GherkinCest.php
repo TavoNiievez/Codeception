@@ -32,15 +32,15 @@ final class GherkinCest
         $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
         $I->runCodecept('generate:feature', 'Features', 'login');
         $I->seeSuccess();
-        $I->seeInOutput("It can't be run yet, because the package behat/gherkin is not installed.");
+        $I->seeInOutput('It needs behat/gherkin');
         $I->seeInOutput("\n  composer require --dev behat/gherkin\n");
         $I->runCodecept('run', 'Unit');
         $I->seeInOutput('OK (1 test, 1 assertion)');
         foreach ([['run', 'Features'], ['dry-run', 'Features'], ['gherkin:snippets', 'Features'], ['run']] as $arguments) {
             $I->runCodecept(...$arguments);
             $I->seeFailure();
-            $I->seeInOutput("tests/Features/login.feature can't be run, because the package behat/gherkin is not installed.\n");
-            $I->seeInOutput("\n  composer require --dev behat/gherkin\n");
+            $I->seeInOutput("tests/Features/login.feature needs behat/gherkin, which Codeception 6 no longer installs. Run:\n");
+            $I->seeInOutput("  composer require --dev behat/gherkin\n");
         }
     }
 
