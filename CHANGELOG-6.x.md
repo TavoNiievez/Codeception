@@ -48,6 +48,7 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 * Placeholders of params are replaced in values, not in the text of the file: `[%list%]` is one entry, and `80%n%` is a text
 * Patterns of `include` don't expand `{a,b}`, and have to find a project
 * A params file in PHP is read once per run
+* `params: [.env, env]` prefers the variables of the environment with vlucas/phpdotenv as well, as it does with symfony/dotenv. For the values of the file, use `[env, .env]` ([#6923](https://github.com/Codeception/Codeception/issues/6923))
 * `settings: backup_globals: true` has an effect, and it's off by default
 * `x_*: groups/part_*.txt` calls the group of `part_a.txt` `x_a.txt` as well as `x_part_a.txt`
 * Without `coverage: include:`, everything except for `vendor` and the tests is covered, and `exclude` has an effect in this case as well. Patterns that match no file cause a warning and empty reports instead of covering everything that is loaded
