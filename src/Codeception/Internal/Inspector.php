@@ -89,6 +89,7 @@ final readonly class Inspector
             return;
         }
         $this->output->line('Add these methods to ' . ActorGenerator::actorClass($this->settings) . ", or to any other context:\n");
+        $reaction = PhpUnit::isInstalled() ? '\PHPUnit\Framework\Assert::markTestIncomplete' : 'throw new \Codeception\Exception\Incomplete';
         $names = [];
         foreach ($snippets as $pattern => [$type, $parameters]) {
             $name = self::methodName($pattern);
@@ -101,7 +102,7 @@ final readonly class Inspector
                     #[\\Codeception\\Attribute\\$type($literal)]
                     public function $name($signature)
                     {
-                        \\PHPUnit\\Framework\\Assert::markTestIncomplete($message);
+                        $reaction($message);
                     }
 
                 PHP);

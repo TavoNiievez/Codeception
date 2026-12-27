@@ -1,5 +1,20 @@
 #### Unreleased
 
+**Independent of PHPUnit:**
+
+* PHPUnit is installed with Codeception as before, and its test cases, attributes, assertions and mocks work as before. Projects that use none of them may leave it out with `"replace": {"phpunit/phpunit": "*"}` in their `composer.json`. Cests, Cepts and features run without it, and so do reports and code coverage
+* Unit tests need PHPUnit, and so do the assertions of modules, such as those of Asserts, PhpBrowser, REST and WebDriver. Codeception tells so when they miss it
+* `Codeception\TestInterface` and `Codeception\Test\Interfaces\Descriptive` don't extend interfaces of PHPUnit any more, but `Codeception\Test\Test` still implements them, so that modules and extensions find what they expect
+* New exceptions for modules and helpers that shouldn't depend on PHPUnit: `Codeception\Exception\Failure`, `Skipped` and `Incomplete`. If PHPUnit is installed, it recognizes them as its own
+* The core uses 11 instead of 21 classes that PHPUnit marks as internal, and almost all of them in one place, so that a new version of PHPUnit is less likely to break it
+
+**Behaviour changes:**
+
+* `expectUserDeprecationMessage()` only counts deprecations after `setUp()` and `_before()`, as in PHPUnit
+* Missing keys of examples and snapshots that differ throw `Codeception\Exception\Failure` instead of the exception of PHPUnit that it extends, which JUnit reports show as their `type`
+* A Codeception that is started inside of a run of PHPUnit doesn't replace the configuration of this run
+* The configuration of PHPUnit is built at the start again, and PHPUnit describes each of its tests for the events that nothing receives. This only uses what PHPUnit offers to everyone, but takes a few milliseconds of what RC2 had saved
+
 **Fixed:**
 
 * `#[IgnoreDeprecations]` of PHPUnit works in test cases: these deprecations are neither reported nor thrown by `convert_deprecations_to_exceptions`
