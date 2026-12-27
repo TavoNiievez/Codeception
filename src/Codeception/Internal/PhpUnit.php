@@ -7,6 +7,7 @@ namespace Codeception\Internal;
 use Codeception\Exception\Failure;
 use Codeception\Exception\Incomplete;
 use Codeception\Exception\Skipped;
+use DeepCopy\DeepCopy;
 use PHPUnit\Event\Facade;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\AssertionFailedError;
@@ -173,7 +174,8 @@ final class PhpUnit
 
     public static function deepClone(mixed $value): mixed
     {
-        return DeepCloner::clone($value);
+        // PHPUnit 13.4 uses a library
+        return class_exists(DeepCloner::class) ? DeepCloner::clone($value) : new DeepCopy()->copy($value);
     }
 
     /** Only the error handler of PHPUnit tells the test cases about deprecations, which they may expect. */

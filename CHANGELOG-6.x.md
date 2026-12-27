@@ -8,6 +8,11 @@
 * New exceptions for modules and helpers that shouldn't depend on PHPUnit: `Codeception\Exception\Failure`, `Skipped` and `Incomplete`. If PHPUnit is installed, it recognizes them as its own
 * The core uses 11 instead of 21 classes that PHPUnit marks as internal, and almost all of them in one place, so that a new version of PHPUnit is less likely to break it
 
+**For formats and frameworks:**
+
+* A test format that implements `Codeception\Test\Loader\ClaimsFiles` is asked for each file before the built-in ones, so that it can share names of files such as `*Test.php` with them. Other formats still come after the built-in ones
+* PHPUnit 13.4.7 is accepted again, so that frameworks and tools which are bound to a version of PHPUnit can be installed next to Codeception
+
 **Behaviour changes:**
 
 * Tests that depend on each other in a circle are errors ([#5318](https://github.com/Codeception/Codeception/issues/5318))
@@ -63,7 +68,7 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 **Requirements:**
 
 * PHP 8.4 or later
-* PHPUnit 12.5 or 13.5 and later
+* PHPUnit 12.5 or 13.4.7 and later
 * Symfony components 7.4 or 8.1 and later. The module for Lumen doesn't support them
 * Modules whose releases only accept Codeception 5 need an alias in `composer.json` of the project: `"codeception/codeception": "6.0.0-RC1 as 5.4.0"`. Raise the version with each release
 * Packages that extend the core itself need a release for version 6, among them wp-browser, Magento's MFTF and Spryker's Testify
