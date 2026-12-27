@@ -34,6 +34,7 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 * An interrupted run fails, even if the test caught the exception. Fatal errors exit with 125
 * Snapshots are decoded to arrays instead of objects, and `--debug` doesn't update them when nobody can confirm it, such as in CI
 * Features are read the way Cucumber and Behat 4 do it: `Rule:` works, and a step may have both a text and a table. Lines below the title of a scenario are its description instead of a part of its name, `\n` in a cell of a table is a line break, and unknown languages and spaces in tags are errors. `getTags()` of a node from the parser keeps the `@`
+* `behat/gherkin` is optional. Projects with `.feature` files need it themselves: `composer require --dev behat/gherkin` ([#6971](https://github.com/Codeception/Codeception/issues/6971))
 * `:num` in steps of Gherkin keeps the minus sign. A step that several contexts define is taken from the ones of tags first, then of roles
 * Steps of Gherkin accept more than two alternatives, such as `click/tap/press`, and endings of two letters in brackets, such as `tax(es)`
 * Tags of `Examples` tables add their scenarios to groups and choose contexts, and the `path` of contexts includes classes at any depth
@@ -113,4 +114,4 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 * Classes that only the core used, such as the traits in `Codeception\Test\Feature`, the interfaces `Codeception\Test\Interfaces\Dependent`, `Plain` and `StrictCoverage`, `Codeception\Test\Filter`, `Codeception\Reporter\JUnitReporter` and `PhpUnitReporter`, `Codeception\Step\Skip` and `Incomplete`, `Codeception\Exception\RemoteException`, `Codeception\Lib\PauseShell`, `Codeception\Lib\Console\MessageFactory`, `Codeception\Util\StackTraceFilter` and `Codeception\Coverage\SuiteSubscriber`
 * `Suite::reportUselessTests()`, `collectCodeCoverage()`, `reorderDependencies()` and `initPHPUnitConfiguration()`, `realRun()` and `setEventDispatcher()` of tests, `Cest::executeHook()` and `invoke()`, `Metadata::setBeforeClassMethods()` and similar ones, `Lib\Parser::prepareToRun()`, `ModuleContainer::throwMissingModuleExceptionWithSuggestion()`, protected members of the commands such as `Run::runSuites()`, the constants `STATUS_*` of tests except for `OK`, `FAIL` and `ERROR`, the traits `StaticEventsTrait`, `ActorTrait` and `TemplateHelpersTrait`, and the fourth parameter of `Codeception\Util\Template`
 * The property `isTry` of steps, which custom step decorators used to set
-* The requirements `symfony/finder` and `symfony/css-selector`: add them to the project if it uses them
+* The requirements `behat/gherkin`, `symfony/finder` and `symfony/css-selector`: add them to the project if it uses them

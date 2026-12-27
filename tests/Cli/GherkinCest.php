@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Cli;
 
 use Tests\Support\CliTester;
+use Tests\Support\Helper\Codecept;
 
 final class GherkinCest
 {
@@ -22,6 +23,21 @@ final class GherkinCest
     {
         $I->runCodecept('run', 'Features', '-v');
         $I->seeInOutput("Step definition for `I pay with a cheque` not found in contexts\nRun gherkin:snippets to define missing steps\n");
+    }
+
+    public function isOptional(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}, Features: {}}');
+        $I->willPrepend('<?php (require ' . var_export(codecept_root_dir('vendor/autoload.php'), true) . ')->setPsr4("Behat\\\\Gherkin\\\\", []);');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('generate:feature', 'Features', 'login');
+        $I->seeSuccess();
+        $I->seeInOutput('composer require --dev behat/gherkin');
+        $I->runCodecept('run', 'Unit');
+        $I->seeInOutput('OK (1 test, 1 assertion)');
+        $I->runCodecept('run', 'Features');
+        $I->seeFailure();
+        $I->seeInOutput('login.feature, install it with: composer require --dev behat/gherkin');
     }
 
     public function treatsTagsAsGroups(CliTester $I): void

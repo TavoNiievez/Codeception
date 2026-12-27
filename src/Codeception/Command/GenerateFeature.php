@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Codeception\Command;
 
 use Codeception\Internal\Generator;
+use Codeception\Test\Loader\Gherkin;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
@@ -33,5 +34,6 @@ class GenerateFeature extends Generator
               Scenario: try $title
 
             GHERKIN, 'Feature');
+        Gherkin::isAvailable() || $output->writeln('A library is needed to run it, install it with: composer require --dev behat/gherkin');
     }
 }

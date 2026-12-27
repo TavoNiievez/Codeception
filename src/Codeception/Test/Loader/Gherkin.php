@@ -60,6 +60,11 @@ class Gherkin implements LoaderInterface
         return $files;
     }
 
+    public static function isAvailable(): bool
+    {
+        return class_exists(Parser::class);
+    }
+
     public function getPattern(): string
     {
         return '~\.feature$~';
@@ -67,6 +72,7 @@ class Gherkin implements LoaderInterface
 
     public function loadTests(string $filename): void
     {
+        self::isAvailable() || throw new ConfigurationException("A library is needed to read $filename, install it with: composer require --dev behat/gherkin");
         $this->parser ??= new Parser(new Lexer(new CucumberDialectProvider()), GherkinCompatibilityMode::GHERKIN_42);
         try {
             $feature = $this->parser->parse(Files::read($filename), $filename);
