@@ -214,8 +214,8 @@ class SuiteManager
 
     private function runTests(ResultAggregator $result, ?callable $report, ?Coverage $coverage): void
     {
-        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, (bool) $this->settings['report_useless_tests']);
         $tests = $this->suite->getTests();
+        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, (bool) $this->settings['report_useless_tests'], TestOrder::cycles($tests));
         $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
         $fixtures = new ClassFixtures($tests);
         $memory = new Memory();

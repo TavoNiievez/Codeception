@@ -102,6 +102,43 @@ final class TestOrder
         return $ordered;
     }
 
+    /**
+     * @param TestInterface[] $tests in the order of resolveDependencies(): only in a cycle, a test comes before one it needs
+     * @return array<string, string[]> the tests between a test and itself, by signature
+     */
+    public static function cycles(array $tests): array
+    {
+        $needs = $last = $cycles = [];
+        foreach (array_values($tests) as $position => $test) {
+            $signature = Descriptor::getTestSignature($test);
+            $needs[$signature] = [...$needs[$signature] ?? [], ...self::dependenciesOf($test)];
+            $last[$signature] = $position;
+        }
+        foreach ($needs as $start => $dependencies) {
+            if (isset($cycles[$start]) || !array_any($dependencies, static fn(string $name) => ($last[$name] ?? -1) >= $last[$start])) {
+                continue;
+            }
+            $paths = [$start => []];
+            for ($queue = [$start]; $queue && !isset($cycles[$start]);) {
+                $name = array_shift($queue);
+                foreach (array_intersect($needs[$name], array_keys($needs)) as $needed) {
+                    if ($needed === $start) {
+                        $cycle = [$start, ...$paths[$name]];
+                        foreach ($cycle as $i => $member) {
+                            $cycles[$member] ??= [...array_slice($cycle, $i + 1), ...array_slice($cycle, 0, $i)];
+                        }
+                        break;
+                    }
+                    if (!isset($paths[$needed])) {
+                        $paths[$needed] = [...$paths[$name], $needed];
+                        $queue[] = $needed;
+                    }
+                }
+            }
+        }
+        return $cycles;
+    }
+
     /** @return string[] */
     public static function dependenciesOf(TestInterface $test): array
     {
