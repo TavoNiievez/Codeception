@@ -34,6 +34,6 @@ class GenerateFeature extends Generator
               Scenario: try $title
 
             GHERKIN, 'Feature');
-        Gherkin::isAvailable() || $output->writeln('A library is needed to run it, install it with: composer require --dev behat/gherkin');
+        Gherkin::isAvailable() || $output->writeln("\n<comment>" . Gherkin::howToInstall("It can't be run yet") . '</comment>');
     }
 }

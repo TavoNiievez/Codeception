@@ -32,12 +32,16 @@ final class GherkinCest
         $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
         $I->runCodecept('generate:feature', 'Features', 'login');
         $I->seeSuccess();
-        $I->seeInOutput('composer require --dev behat/gherkin');
+        $I->seeInOutput("It can't be run yet, because the package behat/gherkin is not installed.");
+        $I->seeInOutput("\n  composer require --dev behat/gherkin\n");
         $I->runCodecept('run', 'Unit');
         $I->seeInOutput('OK (1 test, 1 assertion)');
-        $I->runCodecept('run', 'Features');
-        $I->seeFailure();
-        $I->seeInOutput('login.feature, install it with: composer require --dev behat/gherkin');
+        foreach ([['run', 'Features'], ['dry-run', 'Features'], ['gherkin:snippets', 'Features'], ['run']] as $arguments) {
+            $I->runCodecept(...$arguments);
+            $I->seeFailure();
+            $I->seeInOutput("tests/Features/login.feature can't be run, because the package behat/gherkin is not installed.\n");
+            $I->seeInOutput("\n  composer require --dev behat/gherkin\n");
+        }
     }
 
     public function treatsTagsAsGroups(CliTester $I): void

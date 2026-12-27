@@ -65,6 +65,16 @@ class Gherkin implements LoaderInterface
         return class_exists(Parser::class);
     }
 
+    public static function howToInstall(string $consequence): string
+    {
+        return <<<TEXT
+            $consequence, because the package behat/gherkin is not installed.
+            Codeception 5 installed it for every project. Since version 6, projects with .feature files have to add it themselves:
+
+              composer require --dev behat/gherkin
+            TEXT;
+    }
+
     public function getPattern(): string
     {
         return '~\.feature$~';
@@ -72,7 +82,7 @@ class Gherkin implements LoaderInterface
 
     public function loadTests(string $filename): void
     {
-        self::isAvailable() || throw new ConfigurationException("A library is needed to read $filename, install it with: composer require --dev behat/gherkin");
+        self::isAvailable() || throw new ConfigurationException(self::howToInstall(codecept_relative_path($filename) . " can't be run"));
         $this->parser ??= new Parser(new Lexer(new CucumberDialectProvider()), GherkinCompatibilityMode::GHERKIN_42);
         try {
             $feature = $this->parser->parse(Files::read($filename), $filename);

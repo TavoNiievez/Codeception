@@ -52,7 +52,7 @@
     "suggest": {
         "ext-pcntl": "To report the results of an interrupted run",
         "ext-pcov": "To collect code coverage",
-        "behat/gherkin": "To run features written in Gherkin",
+        "behat/gherkin": "To run .feature files, required for tests written in Gherkin",
         "codeception/verify": "BDD-style assertions",
         "monolog/monolog": "For the Logger extension",
         "symfony/dotenv": "To load params from .env files, as an alternative to vlucas/phpdotenv",
