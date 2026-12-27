@@ -24,6 +24,7 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 * A unit test that takes arguments is an error if its data provider returns nothing. Data providers can be overridden in subclasses, and an exception in one tells which it was
 * Public static methods of a Cest are no tests, so that they can be data providers
 * A test case that depends on a test which doesn't exist is an error instead of skipped, and all data sets of a test have to pass for the ones that depend on it
+* `ACest.php:show` in a group file and in `_output/failed` no longer selects `showAll` as well, if there is a test called `show`. Other beginnings of names work as before ([#6724](https://github.com/Codeception/Codeception/issues/6724))
 * Tests stay in the same shard as the tests of their suite they depend on, and shuffled tests have another order for a given seed: update all machines of a build at once
 * `setUpBeforeClass()` and `tearDownAfterClass()` run around their class instead of around the suite. Methods with `#[BeforeClass]` and `#[AfterClass]` have to be static
 * Suites without tests don't call `_beforeSuite` and `_afterSuite`, nor send `suite.before` and `suite.after`. If `_beforeSuite` of a module fails, `_afterSuite` is called nonetheless

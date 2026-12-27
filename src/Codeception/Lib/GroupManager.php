@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Codeception\Lib;
 
+use Behat\Gherkin\Node\ScenarioInterface;
 use Codeception\Exception\ConfigurationException;
 use Codeception\Internal\Attributes;
 use Codeception\Internal\Config\Projects;
 use Codeception\Internal\Files;
+use Codeception\Test\Cest;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Gherkin;
+use Codeception\Test\Loader\Unit;
+use Codeception\Test\TestCaseWrapper;
 use Codeception\TestInterface;
 use PHPUnit\Framework\SelfDescribing;
 use PHPUnit\Framework\TestCase;
@@ -102,6 +106,20 @@ class GroupManager
         return array_filter($this->patterns);
     }
 
+    private static function isTestNextTo(\PHPUnit\Framework\Test $test, string $name): bool
+    {
+        if ($test instanceof Gherkin) {
+            return array_any($test->getFeatureNode()->getScenarios(), static fn(ScenarioInterface $scenario) => $scenario->getTitle() === $name);
+        }
+        $object = match (true) {
+            $test instanceof Cest => $test->getTestInstance(),
+            $test instanceof TestCaseWrapper => $test->getTestCase(),
+            default => $test,
+        };
+        $method = method_exists($object, $name) ? new \ReflectionMethod($object, $name) : null;
+        return $method !== null && $method->name === $name && ($object instanceof TestCase ? Unit::isTest($method) : $method->isPublic() && !$method->isStatic());
+    }
+
     /** @return string[] */
     public function groupsForTest(\PHPUnit\Framework\Test $test): array
     {
@@ -118,8 +136,8 @@ class GroupManager
         $name = strtr(substr(codecept_absolute_path(Descriptor::getTestFullName($test)), strlen($given)), '\\', '/');
         $metadata = $test instanceof TestInterface ? $test->getMetadata() : null;
         $base = $metadata?->getIndex() === null ? $name : ':' . strtr($metadata->getName(), '\\', '/');
-        // methods and scenarios are matched by the beginning of their names, but data sets by the whole: #1 isn't #10
-        $matches = static fn(string $pattern) => str_starts_with($base, $pattern) || trim($pattern) === trim($name)
+        // methods and scenarios are matched by the beginning of their names, unless it's the name of another one, but data sets by the whole: #1 isn't #10
+        $matches = static fn(string $pattern) => (str_starts_with($base, $pattern) && ($base === $pattern || !self::isTestNextTo($test, substr($pattern, 1)))) || trim($pattern) === trim($name)
             || ($test instanceof Gherkin && in_array(mb_strtolower($pattern), [mb_strtolower($base), ':' . mb_strtolower($metadata->getFeature())], true));
         $matching = array_filter($this->byPath[$file] ?? [], static fn(array $patterns) => in_array($name, $patterns, true) || array_any($patterns, $matches));
         for ($path = $file; $path !== dirname($path); $path = dirname($path)) {

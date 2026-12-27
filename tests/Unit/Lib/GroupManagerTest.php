@@ -50,6 +50,28 @@ final class GroupManagerTest extends UnitTestCase
         self::assertSame($isMember, in_array('shop', $manager->groupsForTest(self::cest($index)), true));
     }
 
+    #[TestWith([':buys', ['buys']])]
+    #[TestWith([':buy', ['buys', 'buysBooks']])]
+    #[TestWith([':buysB', ['buysBooks']])]
+    #[TestWith([':buysBook', ['buysBooks']])]
+    public function testPrefersTheTestOfThatName(string $name, array $expected): void
+    {
+        $manager = new GroupManager(['shop' => [self::FILE . $name]]);
+        $isMember = static fn(string $method) => in_array('shop', $manager->groupsForTest(new Cest(new GroupedCest(), $method, __FILE__)), true);
+        self::assertSame($expected, array_values(array_filter(['buys', 'buysBooks'], $isMember)));
+    }
+
+    #[TestWith(['Login', [true, false]])]
+    #[TestWith(['Log', [true, true]])]
+    public function testPrefersTheScenarioOfThatName(string $name, array $expected): void
+    {
+        $file = $this->write('a.feature', "Feature: A\n Scenario: Login\n Scenario: Login with a wrong password\n");
+        $loader = new Gherkin();
+        $loader->loadTests($file);
+        $manager = new GroupManager(['shop' => ["$file:$name"]]);
+        self::assertSame($expected, array_map(static fn(Test $test) => $manager->groupsForTest($test) === ['shop'], $loader->getTests()));
+    }
+
     public function testMatchesScenarios(): void
     {
         $file = $this->write('a.feature', "Feature: A\n Scenario: Übung eins\n Scenario: zwei\n");
@@ -108,6 +130,14 @@ final class GroupManagerTest extends UnitTestCase
 final class GroupedCest
 {
     public function buys(): void
+    {
+    }
+
+    public function buysBooks(): void
+    {
+    }
+
+    public static function buysBook(): void
     {
     }
 }
