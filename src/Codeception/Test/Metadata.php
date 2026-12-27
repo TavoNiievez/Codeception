@@ -26,6 +26,8 @@ class Metadata
 
     private array $services = [];
 
+    private bool $sharesDi = false;
+
     /** @var array<string, mixed> */
     private array $reports = [];
 
@@ -80,17 +82,21 @@ class Metadata
     /** @param array<string, list<mixed>> $params */
     public function setParams(array $params): void
     {
-        $this->params = array_merge_recursive($this->params, array_map(static fn(mixed $values) => (array) $values, array_change_key_case($params)));
+        if ($params) {
+            $this->params = array_merge_recursive($this->params, array_map(static fn(mixed $values) => (array) $values, array_change_key_case($params)));
+        }
     }
 
     public function getGroups(): array
     {
-        return array_values(array_unique($this->params['group']));
+        return $this->params['group'] ? array_values(array_unique($this->params['group'])) : [];
     }
 
     public function setGroups(array $groups): void
     {
-        $this->params['group'] = array_values(array_unique([...$this->getGroups(), ...$groups]));
+        if ($groups !== $this->params['group']) {
+            $this->params['group'] = array_values(array_unique([...$this->getGroups(), ...$groups]));
+        }
     }
 
     /** @return string[] */
@@ -126,7 +132,7 @@ class Metadata
 
     public function isBlocked(): bool
     {
-        return $this->getSkip() !== null || $this->getIncomplete() !== null;
+        return isset($this->params['skip']) || isset($this->params['incomplete']);
     }
 
     public function getCurrent(?string $key = null): mixed
@@ -136,7 +142,7 @@ class Metadata
 
     public function setCurrent(array $current): void
     {
-        $this->current = $current + $this->current;
+        $this->current = $this->current ? $current + $this->current : $current;
     }
 
     public function hasService(string $name): bool
@@ -164,14 +170,35 @@ class Metadata
         return $this->service('modules');
     }
 
+    /**
+     * @internal
+     * @return array{dispatcher: ?EventDispatcherInterface, modules: ?ModuleContainer}
+     */
+    public function servicesOfSteps(): array
+    {
+        return ['dispatcher' => $this->services['dispatcher'] ?? null, 'modules' => $this->services['modules'] ?? null];
+    }
+
     private function service(string $name): mixed
     {
+        if ($this->sharesDi && $name === 'di') {
+            $this->sharesDi = false;
+            $this->services['di'] = clone $this->services['di'];
+        }
         return $this->services[$name] ?? throw new InjectionException("Service $name is not defined and can't be accessed from a test");
     }
 
     public function setServices(array $services): void
     {
         $this->services = $services;
+        $this->sharesDi = false;
+    }
+
+    /** @internal */
+    public function shareServices(array $services): void
+    {
+        $this->services = $services;
+        $this->sharesDi = isset($services['di']);
     }
 
     public function addReport(string $type, mixed $report): void

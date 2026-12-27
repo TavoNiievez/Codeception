@@ -7,10 +7,10 @@ namespace Codeception\Test\Loader;
 use Codeception\Exception\InvalidTestException;
 use Codeception\Internal\Attributes;
 use Codeception\Internal\PhpUnit;
+use Codeception\Internal\TestCaseMethods;
 use Codeception\Lib\Parser;
 use Codeception\Test\DataProvider;
 use Codeception\Test\TestCaseWrapper;
-use PHPUnit\Framework\SkippedWithMessageException;
 use PHPUnit\Framework\TestCase;
 
 class Unit implements LoaderInterface
@@ -26,7 +26,7 @@ class Unit implements LoaderInterface
     {
         Parser::load($filename);
         foreach (Parser::getClassesFromFile($filename) as $class) {
-            if (!class_exists($class) || !($reflection = new \ReflectionClass($class))->isInstantiable()) {
+            if (!class_exists($class) || !new \ReflectionClass($class)->isInstantiable()) {
                 continue;
             }
             if (!is_subclass_of($class, TestCase::class)) {
@@ -35,7 +35,10 @@ class Unit implements LoaderInterface
                 }
                 continue;
             }
-            foreach (array_diff(get_class_methods($class), get_class_methods(TestCase::class)) as $name) {
+            $reflection = new \ReflectionClass($class);
+            // throws if a constant is missing
+            $defaults = $reflection->getDefaultProperties();
+            foreach (TestCaseMethods::publicNamesOf($class) as $name) {
                 $method = new \ReflectionMethod($class, $name);
                 if (!self::isTest($method)) {
                     continue;
@@ -46,22 +49,14 @@ class Unit implements LoaderInterface
                     $params['skip'] = ['The data provider returned nothing'];
                 }
                 // without data, a test that takes arguments fails
-                foreach ($sets ?: [null] as $name => $data) {
-                    $case = new $class($method->name);
-                    if ($data !== null) {
-                        $case->setData($name, (array) $data);
-                    }
-                    $this->tests[] = new TestCaseWrapper($case, $params);
-                }
+                array_push($this->tests, ...TestCaseWrapper::ofMethod($reflection, $method->name, $params, $sets ?: [null]));
             }
         }
     }
 
     private static function dataFor(\ReflectionMethod $method, \ReflectionClass $class): ?array
     {
-        try {
-            PhpUnit::skipUnlessRequirementsAreMet($class, $method);
-        } catch (SkippedWithMessageException) {
+        if (!PhpUnit::meetsRequirements($class, $method)) {
             return null; // the test skips itself, but its data may not be available
         }
         return DataProvider::getDataForMethod($method, $class);
@@ -75,7 +70,7 @@ class Unit implements LoaderInterface
 
     public static function isTest(\ReflectionMethod $method): bool
     {
-        return $method->isPublic() && !$method->isStatic() && !$method->isAbstract() && (
+        return $method->isPublic() && !$method->isAbstract() && (
             str_starts_with($method->name, 'test')
             || $method->getAttributes(\PHPUnit\Framework\Attributes\Test::class)
             || preg_match('~\*\h*@test\b~', (string) $method->getDocComment())

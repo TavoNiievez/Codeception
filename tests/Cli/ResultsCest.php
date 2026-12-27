@@ -272,14 +272,40 @@ final class ResultsCest
         $I->seeSuccess();
     }
 
-    public function loadsNoEventsOfPhpunit(CliTester $I): void
+    public function getsTheSameResultsWithoutTheAccelerator(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {}}');
-        $I->writeTest('ATest', 'function testA() { $this->assertFalse(interface_exists(PHPUnit\Event\Test\PreparedSubscriber::class, false)); }');
+        $I->writeTest('ATest', <<<'PHP'
+            protected function setUp(): void { @trigger_error('early', E_USER_DEPRECATED); }
+            function testEarly() { $this->expectUserDeprecationMessage('early'); }
+            function testInTime() { $this->expectUserDeprecationMessage('in time'); @trigger_error('in time', E_USER_DEPRECATED); }
+            function testPasses() { $this->assertTrue(true); }
+            function testFails() { $this->fail('no'); }
+            function testSkips() { $this->markTestSkipped('later'); }
+            #[PHPUnit\Framework\Attributes\TestWith([1])] function testData($x) { $this->createMock(Countable::class)->count(); $this->assertSame(1, $x); }
+            PHP);
+        $results = [];
+        foreach (['', '<?php namespace Codeception\Internal; class PhpUnitAccelerator { static function start(): bool { return false; } }'] as $code) {
+            $I->willPrepend($code);
+            $I->runCodecept('run', '--report');
+            $I->seeInOutput('Successful: 3. Failed: 2. Skipped: 1.');
+            $results[] = preg_replace('~\d+\.\d+|\d+:\d+~', '', $I->grabOutput());
+        }
+        $I->assertSame($results[0], $results[1]);
+    }
+
+    public function forgetsDeprecationsOfEarlierTests(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { #[Codeception\Attribute\Examples(1), Codeception\Attribute\Examples(2)] function a() { @trigger_error("old", E_USER_DEPRECATED); echo "[" . count(PHPUnit\Runner\DeprecationCollector\Facade::deprecations()) . "]"; } }');
         $I->runCodecept('run');
-        $I->seeSuccess();
+        $I->assertSame(2, substr_count($I->grabOutput(), '[1]'));
+    }
+
+    public function ignoresSubscribersOfPhpunit(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../subscriber.php\nsuites: {Unit: {}}");
         $I->writeProjectFile('subscriber.php', '<?php class Quiet implements PHPUnit\Event\Test\PreparedSubscriber { function notify(PHPUnit\Event\Test\Prepared $event): void { echo "[notified]"; } } PHPUnit\Event\Facade::instance()->registerSubscriber(new Quiet());');
-        $I->writeProjectFile('codeception.yml', "paths: {output: out}\nbootstrap: ../subscriber.php\nsuites: {Unit: {}}");
         $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
         $I->runCodecept('run');
         $I->seeSuccess();

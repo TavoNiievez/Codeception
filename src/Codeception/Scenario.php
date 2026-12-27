@@ -6,10 +6,10 @@ namespace Codeception;
 
 use Codeception\Event\StepEvent;
 use Codeception\Exception\ConditionalAssertionFailed;
+use Codeception\Internal\PhpUnit;
 use Codeception\Step\Comment;
 use Codeception\Step\Meta;
 use Codeception\Test\Metadata;
-use PHPUnit\Framework\Assert;
 
 class Scenario
 {
@@ -17,6 +17,8 @@ class Scenario
     private array $steps = [];
 
     private array $metaCall = [];
+
+    private string|false|null $fileOfMethod = null;
 
     public function __construct(private TestInterface $test)
     {
@@ -27,9 +29,8 @@ class Scenario
         $this->locate($step);
         $this->steps[] = $step;
         $metadata = $this->test->getMetadata();
-        $dispatcher = $metadata->hasService('dispatcher') ? $metadata->getDispatcher() : null;
-        $modules = $metadata->hasService('modules') ? $metadata->getModuleContainer() : null;
-        $dispatcher?->dispatch(new StepEvent($this->test, $step), Events::STEP_BEFORE);
+        ['dispatcher' => $dispatcher, 'modules' => $modules] = $metadata->servicesOfSteps();
+        $dispatcher?->hasListeners(Events::STEP_BEFORE) && $dispatcher->dispatch(new StepEvent($this->test, $step), Events::STEP_BEFORE);
         try {
             $result = $step->run($modules);
         } catch (\Throwable $failure) {
@@ -42,7 +43,7 @@ class Scenario
             }
             $metadata->addSoftFailure($original);
         } finally {
-            $dispatcher?->dispatch(new StepEvent($this->test, $step), Events::STEP_AFTER);
+            $dispatcher?->hasListeners(Events::STEP_AFTER) && $dispatcher->dispatch(new StepEvent($this->test, $step), Events::STEP_AFTER);
         }
 
         return $result ?? null;
@@ -54,8 +55,7 @@ class Scenario
             return;
         }
         $test = $this->test->getMetadata()->getFilename();
-        $isOutside = static fn(array $frame) => isset($frame['file']) && !str_starts_with($frame['file'], __DIR__) && !str_contains($frame['file'], DIRECTORY_SEPARATOR . '_generated' . DIRECTORY_SEPARATOR);
-        $caller = array_find(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 8), $isOutside);
+        $caller = self::callerIn(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 3)) ?? self::callerIn(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 8));
         isset($caller['file'], $caller['line']) && $step->setLocation($caller['file'], $caller['line']);
         if (($caller['file'] ?? null) === $test) {
             return;
@@ -65,13 +65,29 @@ class Scenario
             $step->setMetaStep($previous instanceof Meta ? $previous : $previous?->getMetaStep());
             return;
         }
-        $files = [$test];
-        if ($this->test instanceof Test\Cest) {
-            $files[] = new \ReflectionMethod($this->test->getTestInstance(), $this->test->getTestMethod())->getFileName();
+        $files = [$test, $this->fileOfMethod ??= $this->test instanceof Test\Cest ? new \ReflectionMethod($this->test->getTestInstance(), $this->test->getTestMethod())->getFileName() : $test];
+        if (in_array($caller['file'] ?? null, $files, true)) {
+            return;
         }
-        if (!in_array($caller['file'] ?? null, $files, true) && $frame = array_find(debug_backtrace(), static fn(array $frame) => in_array($frame['file'] ?? null, $files, true))) {
-            $this->setMetaStep($step, $frame, $previous);
+        foreach ([8, 0] as $limit) {
+            foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, $limit) as $depth => $frame) {
+                if (in_array($frame['file'] ?? null, $files, true)) {
+                    $this->setMetaStep($step, debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT, $depth + 1)[$depth], $previous);
+                    return;
+                }
+            }
         }
+    }
+
+    private static function callerIn(array $trace): ?array
+    {
+        static $isOutside = [];
+        foreach ($trace as $frame) {
+            if (isset($frame['file']) && ($isOutside[$frame['file']] ??= !str_starts_with($frame['file'], __DIR__) && !str_contains($frame['file'], DIRECTORY_SEPARATOR . '_generated' . DIRECTORY_SEPARATOR))) {
+                return $frame;
+            }
+        }
+        return null;
     }
 
     /** @param array<string, mixed> $frame the call of a page object or step object in the file of the test */
@@ -153,12 +169,12 @@ class Scenario
 
     public function skip(string $message = ''): never
     {
-        Assert::markTestSkipped($message);
+        throw PhpUnit::skipped($message);
     }
 
     public function incomplete(string $message = ''): never
     {
-        Assert::markTestIncomplete($message);
+        throw PhpUnit::incomplete($message);
     }
 
     public function __clone()

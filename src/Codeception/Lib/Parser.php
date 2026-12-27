@@ -33,6 +33,9 @@ class Parser
 
     public function parseScenarioOptions(string $code): void
     {
+        if (!str_contains($code, '@')) {
+            return;
+        }
         $comments = array_filter(self::tokenize($code), static fn(\PhpToken $token) => $token->is([T_COMMENT, T_DOC_COMMENT]));
         $this->metadata->setParams(Attributes::fromComment(implode("\n", $comments)));
     }
@@ -132,10 +135,56 @@ class Parser
     /** @return list<string> */
     public static function getClassesFromFile(string $file): array
     {
-        $code = Files::read($file);
-        if (!preg_match('~\bclass\b~i', $code)) {
+        $code = self::read($file);
+        return self::loadedClasses($code, $file) ?? self::tokenizedClasses($code);
+    }
+
+    private static function read(string $file): string
+    {
+        static $last = null, $code = '';
+        if ($last !== $file) {
+            $code = Files::read($file);
+            $last = $file;
+        }
+        return $code;
+    }
+
+    public static function mayHaveTitles(string $file): bool
+    {
+        return str_contains(self::read($file), 'wantTo');
+    }
+
+    /** @return list<string>|null null if there may be others */
+    private static function loadedClasses(string $code, string $file): ?array
+    {
+        $possible = preg_match_all('~(?<![:>$\\\\])\bclass(?:\s+(?!(?:extends|implements)\b)[a-z_\x80-\xff]|\s*(?:/|\#))~i', $code);
+        $found = preg_match_all('~^\h*(?:(?:final|abstract|readonly)\h+)*class\h+([a-z_\x80-\xff][\w\x80-\xff]*)~mi', $code, $matches, PREG_OFFSET_CAPTURE);
+        if ($possible !== $found) {
+            return null;
+        }
+        if (!$found) {
             return [];
         }
+        $possible = preg_match_all('~\bnamespace\b~i', $code);
+        if ($possible !== preg_match_all('~^(?:<\?php\h+)?\h*namespace\h+([\w\x80-\xff\\\\]+)\h*;~mi', $code, $namespaces) || $possible > 1) {
+            return null;
+        }
+        $namespace = $possible ? "{$namespaces[1][0]}\\" : '';
+        $classes = [];
+        foreach ($matches[1] as [$name, $offset]) {
+            $class = $namespace . $name;
+            $reflection = class_exists($class, false) ? new \ReflectionClass($class) : null;
+            if (!$reflection || $reflection->getStartLine() !== substr_count($code, "\n", 0, $offset) + 1 || ($reflection->getFileName() !== $file && $reflection->getFileName() !== realpath($file))) {
+                return null;
+            }
+            $classes[] = $class;
+        }
+        return $classes;
+    }
+
+    /** @return list<string> */
+    private static function tokenizedClasses(string $code): array
+    {
         $classes = [];
         $namespace = '';
         $tokens = \PhpToken::tokenize($code);

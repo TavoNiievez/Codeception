@@ -10,10 +10,10 @@ use Codeception\Event\TestEvent;
 use Codeception\Events;
 use Codeception\Internal\Options;
 use Codeception\Internal\Outcome;
+use Codeception\Internal\PhpUnit;
 use Codeception\Internal\Status;
 use Codeception\Lib\Console\Colorizer;
 use Codeception\Lib\Console\DiffFactory;
-use Codeception\Lib\Console\Message;
 use Codeception\Lib\Console\Output;
 use Codeception\Lib\Notification;
 use Codeception\ResultAggregator;
@@ -26,9 +26,10 @@ use Codeception\Test\Descriptor;
 use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\Test\TestCaseWrapper;
 use Codeception\TestInterface;
-use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\ExpectationFailedException;
 use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Console\Helper\Helper;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 final class ConsoleReport implements EventSubscriberInterface
@@ -47,7 +48,13 @@ final class ConsoleReport implements EventSubscriberInterface
 
     private ?Meta $metaStep = null;
 
-    private int $titleWidth = 0;
+    private string $started = '';
+
+    /** @var array<string, string> */
+    private array $formatted = [];
+
+    /** @var list<string>|null */
+    private ?array $focus = null;
 
     public function __construct(private readonly Output $output, private readonly Options $options = new Options())
     {
@@ -63,6 +70,13 @@ final class ConsoleReport implements EventSubscriberInterface
     public static function getSubscribedEvents(): array
     {
         return [Events::TEST_START => 'printTestStart', Events::STEP_BEFORE => 'printStep'];
+    }
+
+    public function listenTo(EventDispatcherInterface $dispatcher): void
+    {
+        $printsSteps = $this->options->steps || $this->output->isDebugging();
+        ($printsSteps || $this->isInteractive) && $dispatcher->addListener(Events::TEST_START, [$this, 'printTestStart']);
+        $printsSteps && $dispatcher->addListener(Events::STEP_BEFORE, [$this, 'printStep']);
     }
 
     public function startSuite(Suite $suite): void
@@ -87,21 +101,34 @@ final class ConsoleReport implements EventSubscriberInterface
         $test = $event->getTest();
         if (!$this->isDetailed($test)) {
             if ($this->isInteractive && !$this->isReplaced && !$this->options->silent) {
-                $this->titleWidth = new Message(self::title($test) . ' (0.00s)')->getLength();
+                $this->started = Descriptor::getTestAsString($test);
                 // without wrapping, as only one line is replaced
-                $this->output->write("\e[?7l- " . self::title($test) . " (-.--s) \e[?7h");
+                $this->output->write("\e[?7l- " . $this->formattedTitle($this->started) . " (-.--s) \e[?7h", false, Output::OUTPUT_RAW);
             }
             return;
         }
         $this->metaStep = null;
-        $this->output->writeln(self::title($test));
+        $this->output->writeln($this->formattedTitle(Descriptor::getTestAsString($test)), Output::OUTPUT_RAW);
         $this->output->line('Signature: ' . Descriptor::getTestSignature($test) . "\nTest: " . Descriptor::getTestFullName($test) . "\nScenario --");
     }
 
-    private static function title(TestInterface $test): string
+    private static function title(string $title): string
     {
-        $title = OutputFormatter::escape(Descriptor::getTestAsString($test));
+        $title = OutputFormatter::escape($title);
         return preg_replace('~^([^:]+:)(?= )~', '<focus>$1</focus>', $title) ?? $title;
+    }
+
+    private function formattedTitle(string $title): string
+    {
+        if (strpbrk($title, "<>\\\0") !== false) {
+            return (string) $this->output->getFormatter()->format(self::title($title));
+        }
+        $length = strcspn($title, ':');
+        if ($length === 0 || ($title[$length + 1] ?? '') !== ' ') {
+            return $title;
+        }
+        [$start, $end] = $this->focus ??= explode('|', (string) $this->output->getFormatter()->format('<focus>|</focus>'));
+        return $start . substr($title, 0, $length + 1) . $end . substr($title, $length + 1);
     }
 
     private static function sentenceOf(Step $step): string
@@ -114,7 +141,8 @@ final class ConsoleReport implements EventSubscriberInterface
     public function printStep(StepEvent $event): void
     {
         $step = $event->getStep();
-        if (!$this->isDetailed($event->getTest()) || (string) $step === '') {
+        $mayBeEmpty = !in_array($step::class, [Step\Action::class, Step\Assertion::class, Step\Condition::class], true);
+        if (!$this->isDetailed($event->getTest()) || ($mayBeEmpty && (string) $step === '')) {
             return;
         }
         $meta = $step->getMetaStep();
@@ -145,13 +173,20 @@ final class ConsoleReport implements EventSubscriberInterface
         }
         $soft = $outcome->softFailures();
         $mark = $soft ? ' ' . ($soft > 1 ? "{$soft}x" : '') . '[F]' : '';
-        $line = self::title($outcome->test) . $mark . sprintf(' (%.2fs)', $outcome->time);
+        $title = Descriptor::getTestAsString($outcome->test);
+        $end = $mark . sprintf(' (%.2fs)', $outcome->time);
+        $beginning = '';
         if ($this->isInteractive) {
             // inserts or deletes characters in front of what the test has printed
-            $missing = new Message($line)->getLength() - $this->titleWidth;
-            $this->output->write("\r" . ($missing === 0 ? '' : "\e[" . abs($missing) . ($missing > 0 ? '@' : 'P')));
+            $missing = strlen($end) - strlen(' (0.00s)');
+            if ($title !== $this->started) {
+                $missing += Helper::width($title) - Helper::width($this->started);
+            }
+            $beginning = "\r" . ($missing === 0 ? '' : "\e[" . abs($missing) . ($missing > 0 ? '@' : 'P'));
         }
-        $this->output->writeln("<$style>{$outcome->status->symbol($this->output->ascii)}</$style> $line");
+        $ascii = $this->output->ascii;
+        $symbol = $this->formatted["$style $ascii {$outcome->status->value}"] ??= (string) $this->output->getFormatter()->format("<$style>{$outcome->status->symbol($ascii)}</$style> ");
+        $this->output->writeln($beginning . $symbol . $this->formattedTitle($title) . $end, Output::OUTPUT_RAW);
     }
 
     public function finish(ResultAggregator $result): void
@@ -174,7 +209,7 @@ final class ConsoleReport implements EventSubscriberInterface
 
     private function printNotifications(): void
     {
-        foreach ($this->options->silent ? [] : Notification::all() as $message) {
+        foreach ($this->options->silent || !class_exists(Notification::class, false) ? [] : Notification::all() as $message) {
             $this->output->line($message, 'pending');
         }
     }
@@ -195,14 +230,14 @@ final class ConsoleReport implements EventSubscriberInterface
         $scenario = $test instanceof ScenarioDriven || $test instanceof TestCaseWrapper ? $test->getScenario() : null;
         $steps = array_values($scenario?->getSteps() ?? []);
         $failed = array_find_key(array_reverse($steps, true), static fn(Step $step) => $step->failure === $fail);
-        $this->output->writeln("$number) " . self::title($test));
+        $this->output->writeln("$number) " . $this->formattedTitle(Descriptor::getTestAsString($test)), Output::OUTPUT_RAW);
         $this->output->line(' Test  ' . self::link($test->getMetadata()->getFilename(), self::lineOf($fail, $test), Descriptor::getTestFullName($test)));
         if ($failed !== null) {
             $step = $steps[$failed]->getMetaStep()?->isSentence ? $steps[$failed]->getMetaStep() : $steps[$failed];
             $this->output->line(' Step  ' . mb_ucfirst(trim((string) $step)));
         }
 
-        $message = trim($fail->getMessage());
+        $message = PhpUnit::withInstallHint(trim($fail->getMessage()));
         $message = $message === '' ? '(no message)' : $message;
         $isFailure = $status === Status::Failure;
         $this->output->writeln(match (true) {
@@ -318,7 +353,7 @@ final class ConsoleReport implements EventSubscriberInterface
         $comparison = $fail instanceof ExpectationFailedException ? $fail->getComparisonFailure() : null;
         $diff = $comparison ? trim(DiffFactory::diffOf($comparison)) : '';
         $trace = array_map(static fn(array $frame) => "$frame[file]:$frame[line]", self::framesOf($fail));
-        return ($fail instanceof AssertionFailedError ? '' : $fail::class . ': ') . $fail->getMessage() . ($diff === '' ? '' : "\n$diff") . "\n\n" . implode("\n", $trace);
+        return (Status::of($fail) === Status::Failure ? '' : $fail::class . ': ') . PhpUnit::withInstallHint($fail->getMessage()) . ($diff === '' ? '' : "\n$diff") . "\n\n" . implode("\n", $trace);
     }
 
     private function printSummary(ResultAggregator $result): void

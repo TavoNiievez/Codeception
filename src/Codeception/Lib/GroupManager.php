@@ -15,7 +15,6 @@ use Codeception\Test\Gherkin;
 use Codeception\Test\Loader\Unit;
 use Codeception\Test\TestCaseWrapper;
 use Codeception\TestInterface;
-use PHPUnit\Framework\SelfDescribing;
 use PHPUnit\Framework\TestCase;
 
 class GroupManager
@@ -25,6 +24,9 @@ class GroupManager
 
     /** @var array<string, array<string, list<string>>> names of tests by path and group, an empty one stands for all */
     private array $byPath = [];
+
+    /** @var array<string, array{string, list<string>}> */
+    private array $files = [];
 
     /** @param array<string, string|list<string>> $configuredGroups */
     public function __construct(array $configuredGroups)
@@ -106,43 +108,58 @@ class GroupManager
         return array_filter($this->patterns);
     }
 
-    private static function isTestNextTo(\PHPUnit\Framework\Test $test, string $name): bool
+    private static function isTestNextTo(TestInterface|TestCase $test, string $name): bool
     {
         if ($test instanceof Gherkin) {
             return array_any($test->getFeatureNode()->getScenarios(), static fn(ScenarioInterface $scenario) => $scenario->getTitle() === $name);
         }
-        $object = match (true) {
-            $test instanceof Cest => $test->getTestInstance(),
-            $test instanceof TestCaseWrapper => $test->getTestCase(),
-            default => $test,
+        $class = match (true) {
+            $test instanceof Cest => $test->getTestInstance()::class,
+            $test instanceof TestCaseWrapper => $test->className(),
+            default => $test::class,
         };
-        $method = method_exists($object, $name) ? new \ReflectionMethod($object, $name) : null;
-        return $method !== null && $method->name === $name && ($object instanceof TestCase ? Unit::isTest($method) : $method->isPublic() && !$method->isStatic());
+        $method = method_exists($class, $name) ? new \ReflectionMethod($class, $name) : null;
+        return $method !== null && $method->name === $name && ($test instanceof Cest ? $method->isPublic() && !$method->isStatic() : Unit::isTest($method));
     }
 
     /** @return string[] */
-    public function groupsForTest(\PHPUnit\Framework\Test $test): array
+    public function groupsForTest(TestInterface|\PHPUnit\Framework\Test $test): array
     {
         $groups = match (true) {
             $test instanceof TestInterface => $test->getMetadata()->getGroups(),
-            $test instanceof TestCase => Attributes::ofMethod(new \ReflectionClass($test), $test->name())['group'] ?? [],
+            $test instanceof TestCase => array_values(array_unique(Attributes::ofMethod(new \ReflectionClass($test), $test->name())['group'] ?? [])),
             default => [],
         };
-        if (!$this->patterns || !$test instanceof SelfDescribing) {
+        if (!$this->patterns || (!$test instanceof TestInterface && !$test instanceof TestCase)) {
             return $groups;
         }
-        $given = codecept_absolute_path(Descriptor::getTestFileName($test));
-        $file = strtr(realpath($given) ?: $given, '\\', '/');
-        $name = strtr(substr(codecept_absolute_path(Descriptor::getTestFullName($test)), strlen($given)), '\\', '/');
+        [$file, $ofDirectories] = $this->locate($test);
+        if (!isset($this->byPath[$file])) {
+            return $ofDirectories ? array_values(array_unique([...$groups, ...$ofDirectories])) : $groups;
+        }
+        $name = strtr(Descriptor::getNameInFile($test), '\\', '/');
         $metadata = $test instanceof TestInterface ? $test->getMetadata() : null;
         $base = $metadata?->getIndex() === null ? $name : ':' . strtr($metadata->getName(), '\\', '/');
         // methods and scenarios are matched by the beginning of their names, unless it's the name of another one, but data sets by the whole: #1 isn't #10
         $matches = static fn(string $pattern) => (str_starts_with($base, $pattern) && ($base === $pattern || !self::isTestNextTo($test, substr($pattern, 1)))) || trim($pattern) === trim($name)
-            || ($test instanceof Gherkin && in_array(mb_strtolower($pattern), [mb_strtolower($base), ':' . mb_strtolower($metadata->getFeature())], true));
-        $matching = array_filter($this->byPath[$file] ?? [], static fn(array $patterns) => in_array($name, $patterns, true) || array_any($patterns, $matches));
-        for ($path = $file; $path !== dirname($path); $path = dirname($path)) {
-            $matching += array_filter($this->byPath[dirname($path)] ?? [], static fn(array $patterns) => in_array('', $patterns, true));
+            || ($test instanceof Gherkin && in_array(mb_strtolower($pattern), [mb_strtolower($base), ':' . mb_strtolower($test->getMetadata()->getFeature())], true));
+        $matching = array_filter($this->byPath[$file], static fn(array $patterns) => in_array($name, $patterns, true) || array_any($patterns, $matches));
+        return array_values(array_unique([...$groups, ...array_map(strval(...), array_keys($matching)), ...$ofDirectories]));
+    }
+
+    /** @return array{string, list<string>} */
+    private function locate(TestInterface|TestCase $test): array
+    {
+        $given = $test instanceof TestInterface ? $test->getMetadata()->getFilename() : $test::class;
+        if (!isset($this->files[$given])) {
+            $path = codecept_absolute_path(Descriptor::getTestFileName($test));
+            $file = $path = strtr(realpath($path) ?: $path, '\\', '/');
+            $matching = [];
+            for (; $path !== dirname($path); $path = dirname($path)) {
+                $matching += array_filter($this->byPath[dirname($path)] ?? [], static fn(array $patterns) => in_array('', $patterns, true));
+            }
+            $this->files[$given] = [$file, array_map(strval(...), array_keys($matching))];
         }
-        return array_values(array_unique([...$groups, ...array_map(strval(...), array_keys($matching))]));
+        return $this->files[$given];
     }
 }

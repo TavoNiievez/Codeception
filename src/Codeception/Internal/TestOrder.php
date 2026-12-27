@@ -108,6 +108,9 @@ final class TestOrder
      */
     public static function cycles(array $tests): array
     {
+        if (!array_any($tests, static fn(TestInterface $test) => $test->getMetadata()->getDependencies() !== [])) {
+            return [];
+        }
         $needs = $last = $cycles = [];
         foreach (array_values($tests) as $position => $test) {
             $signature = Descriptor::getTestSignature($test);

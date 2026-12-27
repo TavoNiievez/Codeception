@@ -14,6 +14,7 @@ use Codeception\Internal\Memory;
 use Codeception\Internal\ModuleHooks;
 use Codeception\Internal\Options;
 use Codeception\Internal\Outcome;
+use Codeception\Internal\PhpUnit;
 use Codeception\Internal\RemoteCoverage;
 use Codeception\Internal\Status;
 use Codeception\Internal\Terminated;
@@ -108,6 +109,7 @@ class SuiteManager
                 return;
             }
             is_file($file) || throw new ConfigurationException("Bootstrap file $file can't be loaded");
+            Application::loadConsole();
             require_once $file;
         }
     }
@@ -119,7 +121,8 @@ class SuiteManager
         mt_srand($this->options->seed);
         $loader->loadTests($path);
         mt_srand();
-        $groups = new GroupManager(array_replace(Configuration::config()['groups'], $this->settings['groups']));
+        $groups = array_replace(Configuration::config()['groups'], $this->settings['groups']);
+        $groups = $groups ? new GroupManager($groups) : null;
         $environment = $this->settings['current_environment'];
         $current = [
             'actor' => $this->actor,
@@ -128,24 +131,27 @@ class SuiteManager
             'env' => (string) $environment,
             'modules' => $this->moduleContainer->all(),
         ];
+        $services = $this->services();
         $tests = $this->suite->getTests();
         foreach ($loader->getTests() as $test) {
             $metadata = $test->getMetadata();
-            if ($this->options->filter?->accepts($test) === false || !$this->matchesEnvironment($test, $environment)) {
+            if ($this->options->filter?->accepts($test) === false || ($metadata->getEnv() && !$this->matchesEnvironment($test, $environment))) {
                 continue;
             }
-            $metadata->setGroups($groups->groupsForTest($test));
+            $metadata->setGroups($groups ? $groups->groupsForTest($test) : $metadata->getGroups());
             if (!$this->matchesGroups($metadata->getGroups())) {
                 continue;
             }
             $metadata->setCurrent($current);
-            $metadata->setServices($this->services());
+            $metadata->shareServices($services);
             if (!in_array($test::class, [Test\Cest::class, Test\Cept::class, Test\Gherkin::class], true) && method_exists($test, 'preload')) {
                 $test->preload();
             }
             $tests[] = $test;
         }
-        $tests = TestOrder::resolveDependencies($tests);
+        if (array_any($tests, static fn(TestInterface $test) => $test->getMetadata()->getDependencies() !== [])) {
+            $tests = TestOrder::resolveDependencies($tests);
+        }
         if ($this->options->shard) {
             $tests = TestOrder::shard($tests, ...$this->options->shard);
         }
@@ -168,7 +174,7 @@ class SuiteManager
     /** @param string[] $groups */
     private function matchesGroups(array $groups): bool
     {
-        return (!$this->options->groups || array_intersect($this->options->groups, $groups)) && !array_intersect($this->options->skipGroups, $groups);
+        return (!$this->options->groups || array_intersect($this->options->groups, $groups)) && (!$this->options->skipGroups || !array_intersect($this->options->skipGroups, $groups));
     }
 
     private function matchesEnvironment(TestInterface $test, ?string $current): bool
@@ -185,7 +191,7 @@ class SuiteManager
                 Notification::warning("Environment $unknown was not configured but used in test", Test\Descriptor::getTestFullName($test));
             }
         }
-        return !$required || ($current !== null && array_any($required, static fn(string $environments) => !array_diff(explode(',', $environments), explode(',', $current))));
+        return $current !== null && array_any($required, static fn(string $environments) => !array_diff(explode(',', $environments), explode(',', $current)));
     }
 
     /** @param (callable(Outcome): void)|null $report */
@@ -193,7 +199,7 @@ class SuiteManager
     {
         $errorHandler = new Subscriber\ErrorHandler();
         $errorHandler->handle($event = new SuiteEvent($this->suite, $this->settings));
-        $this->hooks->coverage = RemoteCoverage::create($this->moduleContainer, $this->settings, $coverage);
+        $this->hooks->coverage = $coverage === null ? null : RemoteCoverage::create($this->moduleContainer, $this->settings, $coverage);
         $failure = null;
         try {
             $this->dispatcher->dispatch($event, Events::SUITE_BEFORE);
@@ -214,11 +220,17 @@ class SuiteManager
 
     private function runTests(ResultAggregator $result, ?callable $report, ?Coverage $coverage): void
     {
+        $reportsUseless = (bool) $this->settings['report_useless_tests'];
+        if ($reportsUseless && !PhpUnit::isInstalled()) {
+            $reportsUseless = false;
+            Notification::warning("'report_useless_tests' has no effect, as only PHPUnit counts assertions", '');
+        }
         $tests = $this->suite->getTests();
-        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, (bool) $this->settings['report_useless_tests'], TestOrder::cycles($tests));
-        $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
+        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, $reportsUseless, TestOrder::cycles($tests));
+        $result->remembersTests() && $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
         $fixtures = new ClassFixtures($tests);
         $memory = new Memory();
+        $services = ['di' => $this->di] + $this->services();
         try {
             foreach ($tests as $test) {
                 if ($result->shouldStop()) {
@@ -227,8 +239,9 @@ class SuiteManager
                 if ($this->suite->backupsGlobals && $test instanceof Test\TestCaseWrapper) {
                     $test->getTestCase()->setBackupGlobals(true);
                 }
-                $outcome = $runner->run($test, $fixtures->before($test), $coverage);
-                $problem = $fixtures->after($test);
+                $isTestCase = $test instanceof Test\TestCaseWrapper;
+                $outcome = $runner->run($test, $isTestCase ? $fixtures->before($test) : null, $coverage);
+                $problem = $isTestCase ? $fixtures->after($test) : null;
                 $isTerminated = $problem instanceof Terminated;
                 if ($problem && !$isTerminated) {
                     $outcome = $outcome->withError($problem);
@@ -238,7 +251,7 @@ class SuiteManager
                 $outcome->problemOfListener && throw $outcome->problemOfListener;
                 $isTerminated && throw $problem;
                 $problem && $this->dispatcher->dispatch(new FailEvent($test, $problem, $outcome->time), Events::TEST_ERROR);
-                $outcome->status === Status::Success && $memory->release($test, $this->services());
+                $outcome->status === Status::Success && $memory->release($test, $services);
             }
         } finally {
             $failure = $fixtures->finish();
