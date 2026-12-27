@@ -121,6 +121,22 @@ class TestCaseWrapper extends Test
         $attach($scenario, $test);
     }
 
+    /** Whether the class or file of this test has one with this name. Groups match beginnings of other names. */
+    public function isNextTo(string $name): bool
+    {
+        $method = method_exists($this->class, $name) ? new \ReflectionMethod($this->class, $name) : null;
+        return $method !== null && $method->name === $name && Loader\Unit::isTest($method);
+    }
+
+    /** Takes a new test case, so that the test can be run again without anything from the last time. */
+    public function renew(TestCase $testCase): void
+    {
+        $this->testCase = $testCase;
+        $this->state = null;
+        $this->scenario = null;
+        $testCase instanceof Unit && $testCase->setMetadata($this->getMetadata());
+    }
+
     public function release(): ?Scenario
     {
         static $scenarioOf = null;

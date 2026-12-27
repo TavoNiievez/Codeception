@@ -10,6 +10,7 @@ use Codeception\Lib\GroupManager;
 use Codeception\Test\Cest;
 use Codeception\Test\Loader\Gherkin;
 use Codeception\Test\Test;
+use Codeception\Test\TestCaseWrapper;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\UnitTestCase;
 
@@ -70,6 +71,23 @@ final class GroupManagerTest extends UnitTestCase
         $loader->loadTests($file);
         $manager = new GroupManager(['shop' => ["$file:$name"]]);
         self::assertSame($expected, array_map(static fn(Test $test) => $manager->groupsForTest($test) === ['shop'], $loader->getTests()));
+    }
+
+    public function testAsksTestsOfOtherFormatsForTheirNames(): void
+    {
+        $create = static function (string $name): TestCaseWrapper {
+            $test = new class (new self('grouped')) extends TestCaseWrapper {
+                public function isNextTo(string $name): bool
+                {
+                    return in_array($name, ['it sells', 'it sells books'], true);
+                }
+            };
+            $test->getMetadata()->setName($name);
+            return $test;
+        };
+        $manager = new GroupManager(['failed' => [self::FILE . ':it sells'], 'other' => [self::FILE . ':it se']]);
+        self::assertSame(['unit', 'failed', 'other'], $manager->groupsForTest($create('it sells')));
+        self::assertSame(['unit', 'other'], $manager->groupsForTest($create('it sells books')));
     }
 
     public function testMatchesScenarios(): void

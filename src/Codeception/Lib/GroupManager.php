@@ -113,11 +113,10 @@ class GroupManager
         if ($test instanceof Gherkin) {
             return array_any($test->getFeatureNode()->getScenarios(), static fn(ScenarioInterface $scenario) => $scenario->getTitle() === $name);
         }
-        $class = match (true) {
-            $test instanceof Cest => $test->getTestInstance()::class,
-            $test instanceof TestCaseWrapper => $test->className(),
-            default => $test::class,
-        };
+        if ($test instanceof TestCaseWrapper) {
+            return $test->isNextTo($name);
+        }
+        $class = $test instanceof Cest ? $test->getTestInstance()::class : $test::class;
         $method = method_exists($class, $name) ? new \ReflectionMethod($class, $name) : null;
         return $method !== null && $method->name === $name && ($test instanceof Cest ? $method->isPublic() && !$method->isStatic() : Unit::isTest($method));
     }
