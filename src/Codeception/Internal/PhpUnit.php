@@ -7,8 +7,11 @@ namespace Codeception\Internal;
 use Codeception\Exception\Failure;
 use Codeception\Exception\Incomplete;
 use Codeception\Exception\Skipped;
+use Codeception\Util\ReflectionHelper;
 use DeepCopy\DeepCopy;
+use PHPUnit\Event\Emitter;
 use PHPUnit\Event\Facade;
+use PHPUnit\Event\Test\Finished;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\IncompleteTest;
@@ -25,6 +28,8 @@ use PHPUnit\Util\DeepCloner;
 
 final class PhpUnit
 {
+    private static ?Emitter $emitter = null;
+
     public static function isInstalled(): bool
     {
         static $isInstalled = null;
@@ -59,6 +64,7 @@ final class PhpUnit
         }
         new Builder()->build(['--no-configuration']);
         DeprecationCollector::init();
+        self::$emitter = Facade::emitter();
         // a sealed facade rejects the subscribers of bootstrap files, but unsealed events pile up
         PhpUnitAccelerator::start() || Facade::instance()->seal();
     }
@@ -87,9 +93,26 @@ final class PhpUnit
         static $run = null;
         // renamed in PHPUnit 13.4
         $run ??= method_exists($case, 'runBare') ? 'runBare' : 'runLifecycle';
-        $case->$run();
+        try {
+            $case->$run();
+        } finally {
+            // libraries such as php-mock clean up after this event
+            self::$emitter && self::isEndOfTestsWatched() && self::$emitter->testFinished($case->valueObjectForEvents(), $case->numberOfAssertionsPerformed());
+        }
         // PHPUnit doesn't throw exceptions of the types that a test registers as failures
         $case->status()->isFailure() && Assert::fail($case->status()->message());
+    }
+
+    /** The event takes more time than a small test, and hardly anyone listens to it. */
+    private static function isEndOfTestsWatched(): bool
+    {
+        static $dispatcher = null;
+        try {
+            $dispatcher ??= ReflectionHelper::readPrivateProperty(ReflectionHelper::readPrivateProperty(Facade::instance(), 'deferringDispatcher'), 'dispatcher');
+            return !empty(ReflectionHelper::readPrivateProperty($dispatcher, 'subscribers')[Finished::class]);
+        } catch (\ReflectionException) {
+            return true;
+        }
     }
 
     /** @return array{mixed, int} */

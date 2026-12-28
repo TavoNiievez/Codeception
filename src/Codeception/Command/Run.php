@@ -186,8 +186,9 @@ class Run extends Command
         $options = Options::fromInput($input);
 
         $this->isRunning = true;
-        register_shutdown_function(function () use ($output): void {
-            if ($this->isRunning) {
+        $process = getmypid();
+        register_shutdown_function(function () use ($output, $process): void {
+            if ($this->isRunning && getmypid() === $process) { // processes that tests fork end here as well
                 $output->writeln("\n\n<error>COMMAND DID NOT FINISH PROPERLY.</error>", Output::VERBOSITY_QUIET);
                 $error = error_get_last();
                 $error && $error['type'] & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR) && $output->line("$error[message]\nin $error[file]:$error[line]");

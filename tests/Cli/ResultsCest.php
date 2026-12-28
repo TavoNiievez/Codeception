@@ -6,6 +6,7 @@ namespace Tests\Cli;
 
 use Codeception\Attribute\Examples;
 use Codeception\Example;
+use Codeception\Exception\Skipped;
 use Tests\Support\CliTester;
 use Tests\Support\Helper\Codecept;
 
@@ -138,6 +139,16 @@ final class ResultsCest
         $I->runCodecept('run');
         $I->seeExitCode(125);
         $I->seeInOutput('DID NOT FINISH');
+    }
+
+    public function leavesTheExitCodeOfForkedProcessesAlone(CliTester $I): void
+    {
+        extension_loaded('pcntl') || throw new Skipped('Needs the extension pcntl');
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'function testA() { $child = pcntl_fork(); $child || exit(3); pcntl_waitpid($child, $status); $this->assertSame(3, pcntl_wexitstatus($status)); }');
+        $I->runCodecept('run');
+        $I->seeSuccess();
+        $I->dontSeeInOutput('DID NOT FINISH');
     }
 
     public function writesReportsAfterATestDeletedTheirDirectory(CliTester $I): void
@@ -310,6 +321,15 @@ final class ResultsCest
         $I->runCodecept('run');
         $I->seeSuccess();
         $I->dontSeeInOutput('[notified]');
+    }
+
+    public function tellsSubscribersOfPhpunitThatTestsHaveFinished(CliTester $I): void
+    {
+        $I->amInAProject("bootstrap: ../subscriber.php\nsuites: {Unit: {}}");
+        $I->writeProjectFile('subscriber.php', '<?php class Cleans implements PHPUnit\Event\Test\FinishedSubscriber { static $cleaned = []; function notify(PHPUnit\Event\Test\Finished $event): void { self::$cleaned[] = $event->test()->methodName(); } } PHPUnit\Event\Facade::instance()->registerSubscriber(new Cleans());');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS . ' function testB() { $this->fail(); } function testC() { $this->assertSame(["testA", "testB"], Cleans::$cleaned); }');
+        $I->runCodecept('run');
+        $I->seeInOutput('Tests: 3, Assertions: 2, Failures: 1.');
     }
 
     public function freesWhatPassedTestsHold(CliTester $I): void

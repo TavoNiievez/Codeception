@@ -43,7 +43,7 @@ final readonly class Inspector
         if ($path === null && !in_array(strtolower($suite), array_map(strtolower(...), Configuration::suites()), true)) {
             [$suite, $path] = self::locate($suite, $config);
         }
-        ini_set('memory_limit', (string) $config['settings']['memory_limit']);
+        Runner::limitMemory($config['settings']['memory_limit']);
         $this->settings = Configuration::suiteSettings(Runner::suiteNamed($suite), $config);
         $this->path = $path;
     }

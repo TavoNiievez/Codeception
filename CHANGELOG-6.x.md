@@ -23,10 +23,13 @@
 * `expectUserDeprecationMessage()` only counts deprecations after `setUp()` and `_before()`, as in PHPUnit
 * Missing keys of examples and snapshots that differ throw `Codeception\Exception\Failure` instead of the exception of PHPUnit that it extends, which JUnit reports show as their `type`
 * A Codeception that is started inside of a run of PHPUnit doesn't replace the configuration of this run
+* `settings: memory_limit` has no value by default. Codeception still raises lower limits of PHP to 1024M, but it leaves higher ones alone, such as those of `php -d memory_limit=-1` or a bootstrap file
 * The configuration of PHPUnit is built at the start again, and PHPUnit describes each of its tests for the events that nothing receives. This only uses what PHPUnit offers to everyone, but takes a few milliseconds of what RC2 had saved
 
 **Fixed:**
 
+* Processes that a test forks keep their exit code. They ended with 125 and "COMMAND DID NOT FINISH PROPERLY", so the test believed that they had failed
+* Subscribers of the event `Test\Finished` of PHPUnit are notified, so that function mocks of `php-mock/php-mock-phpunit` end with their test
 * `#[IgnoreDeprecations]` of PHPUnit works in test cases: these deprecations are neither reported nor thrown by `convert_deprecations_to_exceptions`
 * `#[WithoutErrorHandler]` of PHPUnit works in test cases: warnings and notices don't become exceptions in these tests
 * Static methods of test cases are tests again, as in Codeception 5 and PHPUnit. RC1 and RC2 left them out without a word

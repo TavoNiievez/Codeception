@@ -17,6 +17,8 @@ final class PhpUnitAccelerator
             if (!$emitter || $property->isStatic() || $property->isReadOnly()) {
                 return false;
             }
+            // the replaced emitter still sends the end of tests, which would pile up
+            new \ReflectionMethod(Facade::class, 'deferredDispatcher')->invoke(Facade::instance())->flush();
             $property->setValue(Facade::instance(), $emitter);
             return Facade::emitter() === $emitter;
         } catch (\Throwable) {
