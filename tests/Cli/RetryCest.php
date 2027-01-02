@@ -149,6 +149,30 @@ final class RetryCest
         $I->seeInOutput('Tests: 1, Assertions: 0, Errors: 1.');
     }
 
+    public function announcesTestsOnce(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {modules: {enabled: [\\Helper\\Lost]}}}');
+        $I->writeProjectFile('tests/_support/Helper/Lost.php', '<?php namespace Helper; class Lost extends \Codeception\Module { private $n = 0; function _after(\Codeception\TestInterface $test) { if (++$this->n < 3) { throw new \Exception("session lost"); } } }');
+        $this->writeCest($I, 'function passes() {}');
+        $I->runCodecept('run', '--retry', '3', '--report');
+        $I->assertSame(1, preg_match_all('~ACest: Passes\.+Ok~', $I->grabOutput()));
+        $I->runCodecept('run', '--retry', '3', '--ext', 'DotReporter');
+        $I->assertMatchesRegularExpression('~^\.$~m', $I->grabOutput());
+        $I->runCodecept('run', '--retry', '3', '--ext', 'Logger');
+        $I->assertSame([2, 1], [substr_count($log = file_get_contents($I->grabProjectFiles('out/Unit-*.log')[0]), 'ATTEMPTED AGAIN'), substr_count($log, 'PASSED')]);
+    }
+
+    public function freesWhatItKeptForOtherAttempts(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $tests = implode(' ', array_map(static fn(int $i) => "function t$i() {}", range(1, 50)));
+        $this->writeCest($I, "private \$page; function _before() { \$this->page = str_repeat(chr(rand(65, 90)), 2_000_000); } $tests");
+        $I->runCodecept('run', '--retry', '2');
+        $I->seeInOutput('OK (50 tests');
+        preg_match('~Memory: ([\d.]+) MB~', $I->grabOutput(), $match);
+        $I->assertLessThan(40, (float) $match[1]);
+    }
+
     public function attemptsOnlyWhatMayPassAgain(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {}}');
@@ -212,7 +236,8 @@ final class RetryCest
             #[PHPUnit\Framework\Attributes\Repeat(4)] function testOnce(): void { $this->assertNotSame(2, $this->tally("once")); }
             #[PHPUnit\Framework\Attributes\Repeat(failureThreshold: 2, times: 4)] function testTwice(): void { $this->assertGreaterThan(2, $this->tally("twice")); }
             #[PHPUnit\Framework\Attributes\Repeat(2), C\Examples("x"), C\Examples("y")] function testData($x): void { $this->assertIsString($x); }');
-        $I->runCodecept('run', '-v', '--retry', '5');
+        $I->runCodecept('run', '-v', '--retry', '5', '--xml');
+        $I->assertStringContainsString('name="testSteady (repetition 2 of 3)"', $I->grabProjectFile('out/report.xml'));
         $I->seeInOutput('Unit Tests (15)');
         $I->seeInOutput('Tests: 15, Assertions: 11, Failures: 3, Skipped: 4.');
         foreach (['Steady | repetition 3 of 3', 'Data | #0 | repetition 2 of 2', 'Data | #1 | repetition 1 of 2', 'Remaining repetition skipped after failure in repetition 2'] as $text) {

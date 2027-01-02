@@ -49,6 +49,8 @@ final readonly class TestTimes
     /** @return array{string, string} */
     private static function keys(string $class, string $name, string $example): array
     {
+        $name = preg_replace('~ \(repetition \d+ of \d+\)$~D', '', $name) ?? $name;
+        $example = preg_replace('~ \| repetition \d+ of \d+$~D', '', $example) ?? $example;
         return [$class . "\n" . preg_replace('~ with data set (?:#\d+|".*")$~s', '', $name), "$class\n$name\n$example"];
     }
 

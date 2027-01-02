@@ -32,6 +32,7 @@ final readonly class Options
      * @param string[] $skipGroups
      * @param string[] $skipSuites
      * @param string[] $extensions
+     * @param bool $completesTests whether tests are added and repeated as needed to run them, otherwise only the given ones are loaded
      * @param array<string, string|null> $reports
      * @param array<string, mixed> $input
      */

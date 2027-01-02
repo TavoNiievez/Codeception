@@ -90,7 +90,7 @@ final class SelectionCest
         $I->writeProjectFile('reports/a.xml', $report);
         foreach (['1/3' => ['Shows | "x"', 'Shows | "y"'], '2/3' => ['A | #1'], '3/3' => ['A | #0', 'B', 'C', 'Is new']] as $shard => $tests) {
             $I->runCodecept('run', '--shard', $shard, '--shard-times', 'reports/*.xml');
-            $I->seeInOutput("[Shard $shard, balanced by the times of 6 tests]");
+            $I->assertMatchesRegularExpression("~\[Shard $shard\] plan [\da-f]{8}, balanced by the times of 6 tests\n~", $I->grabOutput());
             array_map(static fn(string $test) => $I->seeInOutput(": $test ("), $tests);
             $I->seeInOutput('OK (' . count($tests) . ' test');
         }
@@ -137,11 +137,81 @@ final class SelectionCest
             array_map(static fn(string $test) => $I->seeInOutput("Test: $test ("), $tests);
         }
         $I->writeTest('DTest', '#[C\Depends(["ATest:testA", "ATest:testB"])] function testBoth() ' . Codecept::PASS, 'Second');
+        foreach (['1/2' => ['A', 'B', 'C', 'D', 'E', 'Both'], '2/2' => []] as $shard => $tests) {
+            $I->runCodecept('run', '--shard', $shard);
+            $I->seeSuccess();
+            array_map(static fn(string $test) => $I->seeInOutput("Test: $test ("), $tests);
+        }
+    }
+
+    public function separatesTestsOfAClassForTheirDependencies(CliTester $I): void
+    {
+        $I->amInAProject('suites: {First: {}, Second: {}}');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS . ' function testB() ' . Codecept::PASS, 'First');
+        $I->writeProjectFile('tests/Second/CCest.php', '<?php class CCest { #[Codeception\Attribute\Depends("ATest:testA")] function a() {} #[Codeception\Attribute\Depends("ATest:testB")] function b() {} function c() {} }');
+        $ran = 0;
         foreach (['1/2', '2/2'] as $shard) {
             $I->runCodecept('run', '--shard', $shard);
-            $I->seeFailure();
-            $I->seeInOutput("tests/Second/DTest.php:testBoth can't run in any shard, as the tests of earlier suites it needs, such as ATest:testB, are in different ones");
+            $I->seeSuccess();
+            $ran += preg_match('~OK \((\d+) test~', $I->grabOutput(), $match) ? (int) $match[1] : 0;
         }
+        $I->assertSame(5, $ran);
+    }
+
+    public function followsDependenciesAcrossEnvironments(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {env: {one: {}, two: {}}}}');
+        $I->writeTest('ATest', '#[C\Env("one")] function testA() ' . Codecept::PASS . ' #[C\Env("one")] function testB() ' . Codecept::PASS . '
+            #[C\Env("two"), C\Depends("testA", "testB")] function testC() ' . Codecept::PASS . ' #[C\Env("two"), C\Depends("testB")] function testD() ' . Codecept::PASS . ' #[C\Env("two")] function testE() ' . Codecept::PASS);
+        $ran = 0;
+        foreach (['1/2', '2/2'] as $shard) {
+            $I->runCodecept('run', '--env', 'one', '--env', 'two', '--shard', $shard);
+            $I->seeSuccess();
+            $I->dontSeeInOutput('Skipped');
+            $ran += preg_match('~OK \((\d+) test~', $I->grabOutput(), $match) ? (int) $match[1] : 0;
+        }
+        $I->assertSame(5, $ran);
+    }
+
+    public function namesThePlanOfShards(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS . ' function testB() ' . Codecept::PASS . ' function testC() ' . Codecept::PASS . ' function testD() ' . Codecept::PASS);
+        $I->runCodecept('run', '--xml', 'a.xml');
+        $I->writeProjectFile('b.xml', preg_replace('~(name="testA"[^>]* time)="[^"]*"~', '$1="9"', $I->grabProjectFile('out/a.xml')));
+        $plans = [];
+        foreach ([['1/2'], ['2/2'], ['1/2', '--shard-times', 'b.xml'], ['2/2', '--shard-times', 'b.xml']] as $arguments) {
+            $I->runCodecept('run', '--shard', ...$arguments);
+            preg_match('~plan (\w+)~', $I->grabOutput(), $match);
+            $plans[] = $match[1];
+        }
+        $I->assertSame([$plans[0], $plans[2]], [$plans[1], $plans[3]]);
+        $I->assertNotSame($plans[0], $plans[2]);
+    }
+
+    #[Examples('run', '--filter', 'testB')]
+    #[Examples('run', 'Second')]
+    #[Examples('run', '-s', 'First')]
+    public function failsIfADependencyOfAnotherSuiteWasNotRun(CliTester $I, Example $example): void
+    {
+        $I->amInAProject('suites: {First: {}, Second: {}}');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS, 'First');
+        $I->writeTest('BTest', '#[C\Depends("ATest:testA")] function testB() ' . Codecept::PASS, 'Second');
+        $I->runCodecept('run');
+        $I->seeSuccess();
+        $I->runCodecept(...$example);
+        $I->seeFailure();
+        $I->seeInOutput('This test depends on ATest:testA, which was not run');
+    }
+
+    public function findsCeptsThatOthersDependOn(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {actor: UnitTester}}');
+        $I->writeProjectFile('tests/_support/UnitTester.php', '<?php class UnitTester extends Codeception\Actor {}');
+        $I->writeProjectFile('tests/Unit/deep/LoginCept.php', '<?php $I = new UnitTester($scenario);');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { #[Codeception\Attribute\Depends("LoginCept")] function uses() {} }');
+        $I->runCodecept('run', 'Unit', 'ACest.php');
+        $I->seeInOutput('OK (2 tests');
     }
 
     public function needsReportsToBalanceShards(CliTester $I): void
@@ -185,12 +255,13 @@ final class SelectionCest
     {
         $I->amInAProject('suites: {Unit: {env: {one: {}, two: {}}}}');
         $I->writeTest('ATest', '#[C\Group("slow")] function testA() ' . Codecept::PASS . ' #[C\Env("two")] function testTwo() ' . Codecept::PASS . '
-            #[C\Depends("testA")] function testB() ' . Codecept::PASS . ' #[C\Depends("testTwo")] function testC() ' . Codecept::PASS . ' #[C\Depends("Missing:testA")] function testD() ' . Codecept::PASS);
-        foreach (['testB' => 'ATest:testA', 'testC' => 'ATest:testTwo', 'testD' => 'Missing:testA'] as $test => $needed) {
+            #[C\Depends("testA")] function testB() ' . Codecept::PASS . ' #[C\Depends("testTwo")] function testC() ' . Codecept::PASS . '');
+        foreach (['testB' => 'ATest:testA', 'testC' => 'ATest:testTwo'] as $test => $needed) {
             $I->runCodecept('run', 'Unit', "ATest:$test", '-x', 'slow', '--env', 'one', '-v');
             $I->dontSeeInOutput('[Dependencies]');
             $I->seeInOutput("This test depends on $needed to pass");
-            $I->seeInOutput("WARNING: Skipped, as $needed was not run, on which it depends: tests/Unit/ATest.php:$test");
+            $I->seeInOutput("WARNING: Skipped, as it depends on $needed, which was excluded: tests/Unit/ATest.php:$test");
+            $I->seeSuccess(); // as this was asked for
         }
     }
 

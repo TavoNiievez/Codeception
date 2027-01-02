@@ -101,6 +101,7 @@ class Recorder extends Extension
         Events::SUITE_AFTER => 'afterSuite',
         Events::TEST_START => 'before',
         Events::STEP_AFTER => 'afterStep',
+        Events::TEST_RETRY => 'forget',
         Events::TEST_SUCCESS => 'success',
         Events::TEST_FAIL => 'fail',
         Events::TEST_ERROR => 'fail',
@@ -211,6 +212,13 @@ class Recorder extends Extension
         }
         $time = new \DateTimeImmutable()->format($this->config['include_microseconds'] ? 'Y-m-d\TH:i:s.uP' : DATE_ATOM);
         $this->slides[] = ['file' => $file, 'step' => $step, 'time' => $time, 'failed' => $hasFailed];
+    }
+
+    /** Only the last attempt is shown. */
+    public function forget(): void
+    {
+        $this->slides = $this->problems = [];
+        is_dir($this->getLogDir() . $this->directory) && $this->directory !== '' && FileSystem::doEmptyDir($this->getLogDir() . $this->directory);
     }
 
     public function success(TestEvent $event): void

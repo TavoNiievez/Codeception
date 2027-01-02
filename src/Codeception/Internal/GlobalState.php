@@ -65,7 +65,8 @@ final class GlobalState
         $own = strtr(dirname(__DIR__, 3), '\\', '/');
         $isOwn = array_any(['src', 'ext', 'vendor', 'app.php', 'autoload.php', 'codecept'], static fn(string $name) => str_starts_with($file, "$own/$name"));
         $isStarted = in_array(realpath($file), [realpath($_SERVER['SCRIPT_FILENAME'] ?? ''), realpath((string) ini_get('auto_prepend_file'))], true);
-        return !$isOwn && !$isStarted && !str_contains($file, '://') && !str_contains($file, '/vendor/') && is_file($file);
+        // a Cept is a test itself
+        return !$isOwn && !$isStarted && !str_ends_with($file, 'Cept.php') && !str_contains($file, '://') && !str_contains($file, '/vendor/') && is_file($file);
     }
 
     /** @param array<string, mixed> $state */

@@ -108,7 +108,7 @@ class Loader
     {
         $class = strstr($signature, ':', true);
         if ($class === false) {
-            is_file("$this->path$signature.php") && $this->loadFile("$this->path$signature.php");
+            array_map($this->loadFile(...), array_filter($this->filesIn($this->path), static fn(string $file) => basename($file) === "$signature.php"));
             return;
         }
         $name = substr((string) strrchr("\\$class", '\\'), 1);

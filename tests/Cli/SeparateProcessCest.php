@@ -70,7 +70,7 @@ final class SeparateProcessCest
         ];
         array_map($I->seeInOutput(...), $texts);
         extension_loaded('posix') && $I->seeInOutput('was terminated by signal 9');
-        $I->dontSeeInOutput('Command line code');
+        $I->dontSeeInOutput('run.php');
         $I->assertStringContainsString('<system-out>it prints</system-out>', $I->grabProjectFile('out/report.xml'));
         $I->assertStringContainsString('type="Custom"', $I->grabProjectFile('out/report.xml'));
         $I->assertSame([], $I->grabProjectFiles('temporary/codecept-*'));
@@ -105,11 +105,12 @@ final class SeparateProcessCest
     {
         $I->amInAProject('suites: {Unit: {}}');
         $I->writeProjectFile('included.php', '<?php function included() { return 1; } echo "not again";');
+        $I->writeProjectFile('tests/Unit/FirstCept.php', '<?php $scenario->comment("runs");');
         $I->writeTest('ATest', 'function testSets() { define("LIST", [1]); $GLOBALS["list"] = new ArrayObject([2]); $GLOBALS["closure"] = fn() => 1; $_GET["x"] = "3"; ini_set("precision", "5"); $this->expectOutputString("not again"); require codecept_root_dir("included.php"); }
             ' . self::SEPARATE . ' #[PHPUnit\Framework\Attributes\PreserveGlobalState(true)] function testKeeps() { $this->assertSame([[1], 2, "3", "5", 1], [constant("LIST"), $GLOBALS["list"][0], $_GET["x"], ini_get("precision"), included()]); }
             ' . self::SEPARATE . ' #[PHPUnit\Framework\Attributes\PreserveGlobalState(false)] function testForgets() { $this->assertFalse(defined("LIST")); }');
         $I->runCodecept('run');
-        $I->seeInOutput('OK (3 tests, 3 assertions)');
+        $I->seeInOutput('OK (4 tests, 3 assertions)');
         $I->seeInOutput("Global variable closure was not preserved: Serialization of 'Closure' is not allowed in tests/Unit/ATest.php:testKeeps");
     }
 
@@ -137,6 +138,48 @@ final class SeparateProcessCest
         $I->assertSame('suite.before test.before step.before step.before step.fail step.before step.fail test.fail test.after ', $I->grabProjectFile('events'));
     }
 
+    public function preparesGroupsInTheOtherProcess(CliTester $I): void
+    {
+        $I->amInAProject("extensions: {enabled: [{RowsGroup: {rows: 3}}]}\nsuites: {Unit: {modules: {enabled: [\\Helper\\Rows]}}}");
+        $I->writeProjectFile('tests/_support/Helper/Rows.php', '<?php namespace Helper; class Rows extends \Codeception\Module { public static $rows = 0; function _after(\Codeception\TestInterface $test) { self::$rows = 0; } }');
+        $I->writeProjectFile('group.php', '<?php class RowsGroup extends Codeception\GroupObject { static $group = "rows"; function _before(Codeception\Event\TestEvent $e) { $this->getModule("\Helper\Rows")::$rows = $this->config["rows"]; } }');
+        $I->willAutoload('RowsGroup', 'group.php');
+        $I->writeTest('ATest', self::SEPARATE . ' #[C\Group("rows")] function testA() { $this->assertSame(3, Helper\Rows::$rows); } function testB() { $this->assertSame(0, Helper\Rows::$rows); } #[C\Group("rows")] function testC() { $this->assertSame(3, Helper\Rows::$rows); }');
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (3 tests, 3 assertions)');
+    }
+
+    public function cleansUpWhenItIsInterrupted(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {modules: {enabled: [\\Helper\\Clean]}}}');
+        $I->writeProjectFile('tests/_support/Helper/Clean.php', '<?php namespace Helper; class Clean extends \Codeception\Module { private function log($t) { defined("PHPUNIT_CHILD_PROCESS") && file_put_contents("log", "$t ", FILE_APPEND); } function _after(\Codeception\TestInterface $test) { $this->log("after"); } function _afterSuite() { $this->log("end"); } }');
+        $I->writeTest('ATest', self::SEPARATE . ' function testA() { touch("started"); sleep(10); }');
+        $I->interruptCodecept(15, 'started', 'run');
+        $I->seeFailure();
+        $I->assertSame('after end ', $I->grabProjectFile('log'));
+    }
+
+    public function endsProcessesThatIgnoreSignals(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', self::SEPARATE . ' function testA() { pcntl_signal(SIGTERM, SIG_IGN); touch("started"); for ($end = time() + 20; time() < $end;) { sleep(1); } touch("late"); }');
+        $start = hrtime(true);
+        $I->interruptCodecept(15, 'started', 'run');
+        $I->seeFailure();
+        $I->assertLessThan(10, (hrtime(true) - $start) / 1e9);
+        $I->dontSeeProjectFile('late');
+    }
+
+    public function callsDataProvidersOnce(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', self::SEPARATE . ' #[PHPUnit\Framework\Attributes\DataProvider("data")] function testData($n) { $this->assertIsInt($n); } static function data() { file_put_contents("calls", "x", FILE_APPEND); return [[1], "b" => [2], [3]]; }
+            ' . self::SEPARATE . ' function testPlain() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeInOutput('OK (4 tests, 4 assertions)');
+        $I->assertSame('x', $I->grabProjectFile('calls'));
+    }
+
     public function setsClassesUpInTheirProcess(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {}}');
@@ -155,11 +198,11 @@ final class SeparateProcessCest
         $I->writeProjectFile('part/tests/boot.php', '<?php define("BOOTED", 1);');
         $I->writeProjectFile('more.php', '<?php define("MORE", 1);');
         $I->writeProjectFile('part/tests/_support/Helper/Configured.php', '<?php namespace Part\Helper; class Configured extends \Codeception\Module { protected array $config = ["value" => 0]; }');
-        $I->writeProjectFile('part/tests/Unit/ATest.php', '<?php namespace Part; class ATest extends \Codeception\Test\Unit { ' . self::SEPARATE . ' function testA() {
+        $I->writeProjectFile('part/tests/Unit/ATest.php', '<?php namespace Part; class ATest extends \Codeception\Test\Unit { #[\PHPUnit\Framework\Attributes\RunInSeparateProcess] function testA() { $this->assertTrue(defined("PHPUNIT_CHILD_PROCESS"));
             $this->assertSame([1, 1, 2, "b"], [BOOTED, MORE, $this->getModule("\Part\Helper\Configured")->_getConfig("value"), $this->getMetadata()->getCurrent("env")]); $this->assertSame("7", ini_get("precision")); } }');
         $I->willPrepend('<?php ini_get("precision") === "7" || ini_set("precision", "7");');
         $I->runCodecept('run', 'Part::Unit', '--env', 'b', '--bootstrap', 'more.php', '-o', 'modules: config: \Part\Helper\Configured: value: 2');
-        $I->seeInOutput('OK (1 test, 2 assertions)');
+        $I->seeInOutput('OK (1 test, 3 assertions)');
     }
 
     public function endsWithTheRun(CliTester $I): void
@@ -197,7 +240,7 @@ final class SeparateProcessCest
     public function reportsFailuresWithEndlessLists(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {}}');
-        $I->writeProjectFile('tests/Unit/ATest.php', '<?php class Endless extends Exception { public $list; } class ATest extends PHPUnit\Framework\TestCase { ' . self::SEPARATE . ' function testA() { $list = []; $list["self"] = &$list; $e = new Endless("is endless"); $e->list = $list; throw $e; } }');
+        $I->writeProjectFile('tests/Unit/ATest.php', '<?php class Endless extends Exception { public $list; } class ATest extends PHPUnit\Framework\TestCase { ' . self::SEPARATE . ' function testA() { $list = []; $list["self"] = &$list; $list["again"] = &$list; $e = new Endless("is endless"); $e->list = $list; throw $e; } }');
         $I->runCodecept('run');
         $I->seeInOutput('[Endless] is endless');
     }

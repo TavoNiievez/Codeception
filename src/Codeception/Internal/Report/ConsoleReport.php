@@ -351,9 +351,8 @@ final class ConsoleReport implements EventSubscriberInterface
     private static function isInternal(string $file): bool
     {
         $root = dirname(__DIR__, 4) . DIRECTORY_SEPARATOR;
-        return $file === 'Command line code' // starts separate processes
-            || array_any([$root . 'src', $root . 'app.php'], static fn(string $path) => str_starts_with($file, $path))
-            || preg_match('~[/\\\\](?:codecept(?:\.phar)?$|vendor[/\\\\](?:phpunit|codeception|symfony[/\\\\](?:console|event-dispatcher))[/\\\\]|_generated[/\\\\])~', $file);
+        return array_any([$root . 'src', $root . 'app.php'], static fn(string $path) => str_starts_with($file, $path))
+            || preg_match('~[/\\\\](?:codecept(?:\.phar)?$|vendor[/\\\\](?:phpunit|codeception|symfony[/\\\\](?:console|event-dispatcher))[/\\\\]|_generated[/\\\\]|codecept-[\da-f]{16}[/\\\\]run\.php$)~', $file);
     }
 
     public static function describe(\Throwable $fail): string

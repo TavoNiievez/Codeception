@@ -46,6 +46,7 @@ class Logger extends Extension
         Events::SUITE_BEFORE => 'beforeSuite',
         Events::SUITE_AFTER => 'afterSuite',
         Events::TEST_START => 'beforeTest',
+        Events::TEST_RETRY => 'testRetry',
         Events::TEST_SUCCESS => 'testSuccess',
         Events::TEST_FAIL => 'testFail',
         Events::TEST_ERROR => 'testError',
@@ -107,6 +108,12 @@ class Logger extends Extension
         self::$logger = new Monolog(Descriptor::getTestFullName($event->getTest()), [$this->file ??= $this->open($this->suite)]);
         self::$logger->info('------------------------------------');
         self::$logger->info('STARTED: ' . mb_ucfirst(Descriptor::getTestAsString($event->getTest())));
+    }
+
+    public function testRetry(FailEvent $event): void
+    {
+        self::getLogger()->warning($event->getFail()->getMessage());
+        self::getLogger()->info('# ATTEMPTED AGAIN #');
     }
 
     public function testSuccess(TestEvent $event): void

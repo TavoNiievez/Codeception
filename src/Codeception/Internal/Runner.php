@@ -277,6 +277,11 @@ final class Runner
         is_dir(Configuration::testsDir()) || $config['include'] || throw new ConfigurationException('Directory ' . Configuration::testsDir() . ' of the tests does not exist');
         $options = $this->options->withFilter($filter);
         $suites = array_udiff($suites, $this->options->skipSuites, strcasecmp(...));
+        if ($options->shard && $path === null) {
+            // tests may also depend on those of an earlier environment
+            $directories = array_map(fn(string $suite) => array_fill(0, count($this->environmentsOf($suite)), Configuration::suiteSettings($suite, $config)['path']), array_values($suites));
+            $options->shard->announce(array_merge(...$directories));
+        }
         foreach ($suites as $suite) {
             foreach ($this->environmentsOf($suite) as $environment) {
                 $this->result->shouldStop() || $this->runSuite($suite, $environment, $path, $options);
@@ -315,9 +320,9 @@ final class Runner
         $manager->initialize();
         $manager->loadTests($path);
         $this->report->startSuite($manager->getSuite());
+        $options->shard && $this->output->line((string) $options->shard);
         if ($manager->getSuite()->getTestCount()) {
             $manager->isShuffled() && $this->output->line("[Seed] $options->seed");
-            $options->shard && $this->output->line("[Shard {$options->shard}]");
             ($added = $manager->countAddedTests()) && $this->output->line("[Dependencies] $added more " . ($added === 1 ? 'test' : 'tests') . ', which the selected ones depend on');
             $this->coverage?->startSuite($settings, $manager->getModuleContainer()->all());
             $this->report->listenTo($this->dispatcher);

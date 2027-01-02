@@ -28,10 +28,10 @@ final class TestOrder
 
     /**
      * @param array<int, TestInterface> $tests
-     * @param (\Closure(TestInterface): ?string)|null $family tests with the same one are connected as well
+     * @param \Closure(TestInterface): ?string ...$families tests with the same one are connected as well
      * @return list<array<int, TestInterface>> tests that depend on each other, with their keys
      */
-    public static function connected(array $tests, ?\Closure $family = null): array
+    public static function connected(array $tests, \Closure ...$families): array
     {
         // those of other suites don't connect the tests that need them
         $known = array_fill_keys(array_map(Descriptor::getTestSignature(...), $tests), true);
@@ -48,8 +48,10 @@ final class TestOrder
         foreach ($tests as $i => $test) {
             $signature = Descriptor::getTestSignature($test);
             $names = isset($needed[$signature]) ? [$signature, ...$dependencies[$i]] : $dependencies[$i];
-            if ($family && ($name = $family($test)) !== null) {
-                $names[] = "family $name";
+            foreach ($families as $kind => $family) {
+                if (($name = $family($test)) !== null) {
+                    $names[] = "$kind $name";
+                }
             }
             foreach ($names as $name) {
                 $leader[$find($i)] = $find($owner[$name] ??= $i);

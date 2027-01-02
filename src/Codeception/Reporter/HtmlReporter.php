@@ -116,11 +116,6 @@ class HtmlReporter implements EventSubscriberInterface
 
     public function testRetry(FailEvent $event): void
     {
-        if ($event->getTest() === $this->test) { // it had passed before a module failed
-            array_pop($this->rows);
-            $this->count--;
-            $this->test = null;
-        }
         $this->retried[$event->getTest()] = [...$this->retried[$event->getTest()] ?? [], $event->getFail()];
     }
 

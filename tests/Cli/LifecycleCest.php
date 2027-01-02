@@ -182,8 +182,8 @@ final class LifecycleCest
         $I->seeInOutput('✔ ACest: Cept');
         $I->seeInOutput('✔ ACest: Other');
         $I->seeInOutput('This test depends on SetupTest:testDown to pass');
-        $I->seeInOutput('This test depends on nobody to pass');
-        $I->seeInOutput('Tests: 7, Assertions: 1, Failures: 1, Skipped: 2.');
+        $I->seeInOutput('This test depends on nobody, which was not run');
+        $I->seeInOutput('Tests: 7, Assertions: 1, Errors: 1, Failures: 1, Skipped: 1.');
     }
 
     public function givesDataProvidersTheActor(CliTester $I): void

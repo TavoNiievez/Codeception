@@ -228,14 +228,6 @@ class TestCaseWrapper extends Test
     }
 
     /** @internal */
-    public function importData(int|string $name, string $data): void
-    {
-        $this->forgetTestCase();
-        $this->getMetadata()->setIndex($name);
-        [$this->dataName, $this->data] = [$name, unserialize($data)];
-    }
-
-    /** @internal */
     public function setOutput(string $output): void
     {
         $this->output = $output;

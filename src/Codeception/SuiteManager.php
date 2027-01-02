@@ -59,6 +59,9 @@ class SuiteManager
 
     private int $addedTests = 0;
 
+    /** @var array<string, true> */
+    private array $excludedTests = [];
+
     public function __construct(private readonly EventDispatcher $dispatcher, string $name, array $settings, Options|array $options = [])
     {
         $options && !$options instanceof Options && throw new \InvalidArgumentException('Options of a suite have to be instances of ' . Options::class);
@@ -158,7 +161,9 @@ class SuiteManager
             if ($this->options->completesTests) {
                 $isComplete = $path === null || $path === '';
                 $load = fn(string $name) => $isComplete ? [] : $this->read(static fn(Loader $loader) => $loader->loadTestsNamed($name));
-                $added = new Dependencies($others, $load, fn(TestInterface $test) => $this->belongsHere($test, $test->getMetadata()))->missingFor($tests);
+                $dependencies = new Dependencies($others, $load, fn(TestInterface $test) => $this->belongsHere($test, $test->getMetadata()));
+                $added = $dependencies->missingFor($tests);
+                $this->excludedTests = $dependencies->excluded;
                 $this->addedTests = count($added);
                 foreach ($added as $test) {
                     $test->getMetadata()->setCurrent($current);
@@ -268,7 +273,7 @@ class SuiteManager
         }
         $tests = $this->suite->getTests();
         $services = ['di' => $this->di] + $this->services();
-        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, $reportsUseless, $tests, $this->options->isSeparateProcess ? null : $this->options->attempts ?? Options::attempts($this->settings['retry']), $services);
+        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, $reportsUseless, $tests, $this->options->isSeparateProcess ? null : $this->options->attempts ?? Options::attempts($this->settings['retry']), $services, $this->excludedTests);
         $result->remembersTests() && $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
         $separate = $this->options->isSeparateProcess || !Attributes::$concernRunner ? [] : array_filter($tests, SeparateProcess::isNeededFor(...));
         $process = $separate ? new SeparateProcess($this->settings, $this->options, $this->dispatcher) : null;

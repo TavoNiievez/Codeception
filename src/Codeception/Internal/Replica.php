@@ -12,8 +12,12 @@ use Codeception\Step;
  */
 final class Replica
 {
-    /** Arrays may contain themselves. */
+    /** Arrays may contain themselves, even several times. */
     private const int MAX_DEPTH = 32;
+    private const int MAX_ITEMS = 20_000;
+
+    /** In the value of a single property. */
+    private int $items = 0;
 
     /** @var array<int, array{classes: list<class-string>, properties: array<class-string, array<string, array>>}> */
     private array $objects = [];
@@ -42,8 +46,9 @@ final class Replica
     /** @return array{string, mixed} */
     private function reduce(mixed $value, int $depth = 0): array
     {
+        $this->items = $depth === 0 ? 0 : $this->items + 1;
         if (is_array($value)) {
-            return $depth > self::MAX_DEPTH ? ['lost', '...'] : ['array', array_map(fn(mixed $item) => $this->reduce($item, $depth + 1), $value)];
+            return $depth > self::MAX_DEPTH || $this->items > self::MAX_ITEMS ? ['lost', '...'] : ['array', array_map(fn(mixed $item) => $this->reduce($item, $depth + 1), $value)];
         }
         if (!is_object($value)) {
             return ['value', is_resource($value) ? get_debug_type($value) : $value];

@@ -15,10 +15,20 @@ use Codeception\Util\ReflectionHelper;
 
 class DataProvider
 {
+    /**
+     * @internal Data sets by method, if they are known already. Then no provider is called.
+     *
+     * @var array<string, array<int|string, mixed>>|null
+     */
+    public static ?array $given = null;
+
     /** @return array<int|string, mixed>|null */
     public static function getDataForMethod(\ReflectionMethod $method, ?\ReflectionClass $class = null, ?Actor $I = null): ?array
     {
         $class ??= $method->getDeclaringClass();
+        if (self::$given !== null) {
+            return self::$given["$class->name:$method->name"] ?? null;
+        }
         $params = Attributes::ofMethod($method->getDeclaringClass(), $method->name);
         $data = isset($params['example'])
             ? array_map(static fn(mixed $example) => is_string($example) ? Annotation::arrayValue($example) : $example, $params['example'])

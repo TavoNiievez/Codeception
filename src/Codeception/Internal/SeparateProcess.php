@@ -10,11 +10,13 @@ use Codeception\Event\StepEvent;
 use Codeception\Events;
 use Codeception\Exception\ConfigurationException;
 use Codeception\Exception\TestRuntimeException;
+use Codeception\GroupObject;
 use Codeception\Internal\Config\Projects;
 use Codeception\Lib\Console\Output;
 use Codeception\Lib\Notification;
 use Codeception\ResultAggregator;
 use Codeception\SuiteManager;
+use Codeception\Test\DataProvider;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\Test\Test;
@@ -28,14 +30,23 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 /**
  * Runs tests with the attributes `RunInSeparateProcess` and `RunTestsInSeparateProcesses` of PHPUnit.
  * The process loads the configuration, the modules and the file of the test again. It runs all hooks of
- * modules, but no extensions, which get the events of the test in this process.
+ * modules, but no extensions except for group objects. The others get the events of the test in this process.
  */
-final readonly class SeparateProcess
+final class SeparateProcess
 {
-    /** A phar without this extension in its name has to be loaded before its files are found. */
-    private const string CODE = '$argv[3] === "" || Phar::loadPhar($argv[3]); require $argv[1]; Codeception\Internal\SeparateProcess::main($argv[2]);';
+    /**
+     * PHP ignores `auto_prepend_file` for code that is given as an option, so this is written to a file.
+     * A phar without this extension in its name has to be loaded before its files are found.
+     */
+    private const string CODE = '<?php $argv[3] === "" || Phar::loadPhar($argv[3]); require $argv[1]; Codeception\Internal\SeparateProcess::main($argv[2]);';
 
-    public function __construct(private array $settings, private Options $options, private EventDispatcher $dispatcher)
+    /** How long an interrupted test may take to clean up. */
+    private const int SECONDS_TO_END = 5;
+
+    /** @var GroupObject[] */
+    private array $groupObjects = [];
+
+    public function __construct(private readonly array $settings, private readonly Options $options, private readonly EventDispatcher $dispatcher)
     {
     }
 
@@ -44,6 +55,31 @@ final readonly class SeparateProcess
     {
         $params = $test->getMetadata()->getParam();
         return in_array(true, [...$params['runinseparateprocess'] ?? [], ...$params['runtestsinseparateprocesses'] ?? []], true);
+    }
+
+    /** Modules and group objects, which prepare something with modules, are called in the other process instead. */
+    public function pause(ModuleHooks $hooks): void
+    {
+        array_map($this->dispatcher->removeSubscriber(...), [$hooks, ...$this->groupObjects()]);
+    }
+
+    public function resume(ModuleHooks $hooks): void
+    {
+        array_map($this->dispatcher->addSubscriber(...), [$hooks, ...$this->groupObjects]);
+    }
+
+    /** @return GroupObject[] */
+    private function groupObjects(): array
+    {
+        $found = [];
+        foreach ($this->dispatcher->getListeners() as $listeners) {
+            foreach ($listeners as $listener) {
+                if (is_array($listener) && $listener[0] instanceof GroupObject) {
+                    $found[spl_object_id($listener[0])] = $listener[0];
+                }
+            }
+        }
+        return $this->groupObjects = array_values($found);
     }
 
     /** @return array{Status, \Throwable[], float, int} status, failures, time and assertions */
@@ -60,7 +96,7 @@ final readonly class SeparateProcess
         }
         if ($test instanceof TestCaseWrapper) {
             $test->setOutput($result['output']);
-            TestCaseWrapper::importResults($result['results']);
+            TestCaseWrapper::importResults(unserialize($result['results']));
         }
         array_map($test->getMetadata()->addSoftFailure(...), array_slice($result['fails'], 0, $result['softFailures']));
         foreach ($result['reports'] as $type => $report) {
@@ -104,6 +140,7 @@ final readonly class SeparateProcess
             'output' => ['verbosity' => $output?->getVerbosity(), 'colors' => $output?->isDecorated(), 'ansi' => !$output?->ascii],
             'suite' => $this->settings['name'],
             'settings' => $this->settings,
+            'extensions' => $this->options->extensions,
             'seed' => $this->options->seed,
             'file' => $metadata->getFilename(),
             'signature' => Descriptor::getTestSignature($test),
@@ -133,13 +170,13 @@ final readonly class SeparateProcess
         // other users must neither read nor write what is unserialized
         $directory = sys_get_temp_dir() . '/codecept-' . bin2hex(random_bytes(8));
         $file = "$directory/test";
-        if (!@mkdir($directory, 0o700) || file_put_contents($file, serialize($instructions)) === false) {
+        if (!@mkdir($directory, 0o700) || file_put_contents($file, serialize($instructions)) === false || file_put_contents("$directory/run.php", self::CODE) === false) {
             throw new ConfigurationException('Tests can only be run in separate processes if the directory for temporary files is writable: ' . sys_get_temp_dir());
         }
         $process = null;
         try {
             $autoload = $GLOBALS['_composer_autoload_path'] ?? dirname(__DIR__, 3) . '/autoload.php';
-            $process = proc_open([PHP_BINARY, ...PhpSettings::options(), '-r', self::CODE, '--', $autoload, $file, \Phar::running(false)], [STDIN, STDOUT, STDERR], $pipes);
+            $process = proc_open([PHP_BINARY, ...PhpSettings::options(), "$directory/run.php", $autoload, $file, \Phar::running(false)], [STDIN, STDOUT, STDERR], $pipes);
             $process || throw new TestRuntimeException('Process for the test could not be started');
             // signals are only handled between calls, so this must not block
             while (($status = proc_get_status($process))['running']) {
@@ -152,12 +189,21 @@ final readonly class SeparateProcess
             }
             return Replica::unpack($result);
         } finally {
-            if ($process) {
-                proc_terminate($process);
-                proc_close($process);
-            }
+            $process && self::end($process);
             FileSystem::deleteDir($directory);
         }
+    }
+
+    /** @param resource $process */
+    private static function end($process): void
+    {
+        $end = hrtime(true) + self::SECONDS_TO_END * 1_000_000_000;
+        for ($isAsked = false; ($status = proc_get_status($process))['running']; $isAsked = true) {
+            $isAsked || proc_terminate($process);
+            hrtime(true) < $end || proc_terminate($process, 9);
+            usleep(1000);
+        }
+        proc_close($process);
     }
 
     /** Runs in the other process. */
@@ -205,12 +251,19 @@ final readonly class SeparateProcess
         Runner::limitMemory(Configuration::config()['settings']['memory_limit']);
         $instructions['state'] === null || GlobalState::restore($instructions['state']);
 
-        $manager = new SuiteManager(new EventDispatcher(), $instructions['suite'], $instructions['settings'], new Options(seed: $instructions['seed'], noRebuild: true, completesTests: false, isSeparateProcess: true));
+        $dispatcher = new EventDispatcher();
+        $options = new Options(seed: $instructions['seed'], noRebuild: true, completesTests: false, isSeparateProcess: true);
+        self::loadGroupObjects($instructions, $options->toArray(array_merge(Configuration::config()['settings'], $instructions['output'])), $dispatcher);
+        $manager = new SuiteManager($dispatcher, $instructions['suite'], $instructions['settings'], $options);
         $manager->initialize();
+        if ($instructions['index'] === null || $instructions['data'] !== null) {
+            DataProvider::$given = $instructions['index'] === null ? [] : [$instructions['signature'] => [$instructions['index'] => unserialize($instructions['data'])]];
+        }
         $manager->loadTests($instructions['file']);
         $manager->getSuite()->setTests([self::find($manager->getSuite()->getTests(), $instructions)]);
         TestCaseWrapper::importResults(unserialize($instructions['results']));
         $result = new ResultAggregator();
+        Terminated::throwOnSignals($result->stop(...)); // so that modules clean up
         array_map(static fn(string $name) => $result->remember($name, true), $instructions['dependencies']);
         $coverage = $instructions['coverage'] ? Coverage::create(['coverage' => null], $output) : null;
         $coverage?->startSuite($instructions['settings'], $manager->getModuleContainer()->all());
@@ -235,13 +288,18 @@ final readonly class SeparateProcess
      */
     private static function find(array $tests, array $instructions): TestInterface
     {
-        $tests = array_filter($tests, static fn(TestInterface $test) => Descriptor::getTestSignature($test) === $instructions['signature']);
-        // data providers may return something else each time
-        $test = array_find($tests, static fn(TestInterface $test) => $test->getMetadata()->getIndex() === $instructions['index']) ?? ($instructions['data'] === null ? null : (array_values($tests)[0] ?? null));
-        if ($test instanceof TestCaseWrapper && $instructions['data'] !== null) {
-            $test->importData($instructions['index'], $instructions['data']);
-        }
-        return $test ?? throw new TestRuntimeException("Test was not found in a separate process: $instructions[name]");
+        return array_find($tests, static fn(TestInterface $test) => Descriptor::getTestSignature($test) === $instructions['signature'] && $test->getMetadata()->getIndex() === $instructions['index'])
+            ?? throw new TestRuntimeException("Test was not found in a separate process: $instructions[name]");
+    }
+
+    /** @param array<string, mixed> $instructions */
+    private static function loadGroupObjects(array $instructions, array $options, EventDispatcher $dispatcher): void
+    {
+        $config = Configuration::config()['extensions'];
+        $settings = $instructions['settings']['extensions'];
+        $entries = [...$config['enabled'], ...$instructions['extensions'], ...$settings['enabled']];
+        $isGroupObject = static fn(array|string $entry) => is_subclass_of(is_array($entry) ? (string) key($entry) : $entry, GroupObject::class);
+        Extensions::load(['enabled' => array_values(array_filter($entries, $isGroupObject)), 'config' => array_merge($config['config'], $settings['config'])], $dispatcher, $options);
     }
 
     /** @return array<string, mixed> */
@@ -254,9 +312,9 @@ final readonly class SeparateProcess
         $fails = $outcome->fails;
         $status = $outcome->status;
         try {
-            serialize($results);
+            $results = serialize($results);
         } catch (\Throwable $e) {
-            $results = [];
+            $results = serialize([]);
             if ($status === Status::Success) {
                 $fails[] = new TestRuntimeException("What the test has returned can't leave its separate process: {$e->getMessage()}", previous: $e);
                 $status = Status::Error;

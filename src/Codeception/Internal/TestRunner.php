@@ -29,6 +29,7 @@ final class TestRunner
      * @param TestInterface[] $tests all tests of the suite, among which dependencies may form a circle
      * @param int|null $attempts of tests without the attribute `Retry`, null if nothing is attempted again
      * @param array<string, object> $services that each attempt gets anew
+     * @param array<string, true> $excluded tests that were left out on purpose, by signature
      */
     public function __construct(
         private readonly EventDispatcher $dispatcher,
@@ -39,6 +40,7 @@ final class TestRunner
         private readonly array $tests = [],
         private readonly ?int $attempts = 1,
         private readonly array $services = [],
+        private readonly array $excluded = [],
     ) {
     }
 
@@ -51,12 +53,11 @@ final class TestRunner
             $reason = $test->getMetadata()->repetition?->reasonToSkip();
             $failure = $reason === null ? null : PhpUnit::skipped($reason);
         }
-        // the other process has modules of its own
-        $process && $this->dispatcher->removeSubscriber($this->hooks);
+        $process?->pause($this->hooks);
         $outcome = $attempts > 1
             ? $this->runUntilItPasses($test, $attempts, $coverage, $process)
             : $this->attempt($test, $failure, $coverage, $process);
-        $process && $this->dispatcher->addSubscriber($this->hooks);
+        $process?->resume($this->hooks);
         if (!$outcome->problemOfListener) {
             $this->result->remember(Descriptor::getTestSignature($test), $outcome->status === Status::Success);
             try {
@@ -71,7 +72,7 @@ final class TestRunner
 
     private function runUntilItPasses(Test $test, int $attempts, ?Coverage $coverage, ?SeparateProcess $process): Outcome
     {
-        $test->keepForRetry();
+        $state = $test->keepForRetry();
         $time = 0.0;
         $retried = [];
         for ($number = 1; true; $number++) {
@@ -83,6 +84,7 @@ final class TestRunner
             $retried[] = $outcome->getFail() ?? throw new \LogicException('Only failures are attempted again');
             $this->hooks->startTest(); // problems of this attempt don't matter any more
             $test->resetForRetry();
+            $state?->restore();
             $this->services && $test->getMetadata()->shareServices($this->services);
         }
         if ($retried && $outcome->status === Status::Success) {
@@ -150,7 +152,7 @@ final class TestRunner
             if ($fail) {
                 $isRetried = $mayBeRetried && $status->isDefect() && !$this->result->shouldStop();
                 $this->fire($isRetried ? Events::TEST_RETRY : Status::of($fail)->event(), new FailEvent($test, $fail, $time));
-            } else {
+            } elseif (!$mayBeRetried) {
                 $this->fire(Events::TEST_SUCCESS, $test, $time);
             }
             if ($isStarted) {
@@ -161,6 +163,8 @@ final class TestRunner
                 $fails = [...$fails, ...$problems];
                 $isRetried = $mayBeRetried && !$this->result->shouldStop();
                 $this->dispatcher->dispatch(new FailEvent($test, end($problems), $time), $isRetried ? Events::TEST_RETRY : Events::TEST_ERROR);
+            } elseif (!$fail && $mayBeRetried) { // before, the modules could still have failed
+                $this->fire(Events::TEST_SUCCESS, $test, $time);
             }
         } catch (\Throwable $problem) { // of a listener: it ends the run, but must not hide what happened to the test
         }
@@ -218,11 +222,16 @@ final class TestRunner
         if ($name === null) {
             return null;
         }
-        // a skipped test doesn't make the run fail, so this would go unnoticed
-        $this->result->knows($name) || Notification::warning("Skipped, as $name was not run, on which it depends:", Descriptor::getTestFullName($test));
+        if ($this->result->knows($name)) {
+            return PhpUnit::skipped("This test depends on $name to pass");
+        }
+        if (isset($this->excluded[$name])) {
+            Notification::warning("Skipped, as it depends on $name, which was excluded:", Descriptor::getTestFullName($test));
+            return PhpUnit::skipped("This test depends on $name to pass");
+        }
         [$class, $method] = explode(':', str_contains($name, ':') ? $name : TestOrder::className($test) . ":$name");
-        return $test instanceof TestCaseWrapper && $method !== 'class' && class_exists($class) && !method_exists($class, $method)
-            ? new InvalidTestException("This test depends on $name, which does not exist")
-            : PhpUnit::skipped("This test depends on $name to pass");
+        return new InvalidTestException("This test depends on $name, which " . ($test instanceof TestCaseWrapper && $method !== 'class' && class_exists($class) && !method_exists($class, $method)
+            ? 'does not exist'
+            : 'was not run. Tests can only depend on those of the same suite, or of earlier ones that are run as well'));
     }
 }

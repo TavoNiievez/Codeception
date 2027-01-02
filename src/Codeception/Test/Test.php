@@ -6,6 +6,7 @@ namespace Codeception\Test;
 
 use Codeception\Coverage\PhpCodeCoverageFactory;
 use Codeception\Exception\TestRuntimeException;
+use Codeception\Internal\ObjectState;
 use Codeception\Internal\PhpUnit;
 use Codeception\Test\Interfaces\Descriptive;
 use Codeception\Test\Interfaces\KnownToPhpUnit;
@@ -138,9 +139,10 @@ abstract class Test implements TestInterface, Descriptive, Reported, KnownToPhpU
         ];
     }
 
-    /** Called before the first attempt, if there may be another one. */
-    public function keepForRetry(): void
+    /** Called before the first attempt, if there may be another one. What it returns is restored before each of them. */
+    public function keepForRetry(): ?ObjectState
     {
+        return null;
     }
 
     /** Called before the test is attempted again. Formats whose tests keep more state have to override it. */

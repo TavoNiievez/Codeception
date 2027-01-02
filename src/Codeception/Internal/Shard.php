@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Codeception\Internal;
 
-use Codeception\Exception\ConfigurationException;
 use Codeception\Test\Cest;
 use Codeception\Test\Descriptor;
 use Codeception\Test\TestCaseWrapper;
@@ -22,9 +21,24 @@ final class Shard implements \Stringable
     /** @var array<string, array<int, int>> shards that run the tests of earlier suites, by signature */
     private array $dealt = [];
 
+    private ?SuiteLinks $links = null;
+
+    /** @var array<string, int> shards of linked tests in earlier suites */
+    private array $linked = [];
+
+    /** The same on all machines that have dealt the tests out in the same way. */
+    private string $plan = '';
+
     public function __construct(private readonly int $number, private readonly int $total, private readonly ?TestTimes $times = null)
     {
         $this->loads = array_map(static fn(int $i) => [0, 0, $i], range(0, max(1, $total) - 1));
+    }
+
+    /** @param string[] $directories of the suites that are run, in their order, once for each environment */
+    public function announce(array $directories): void
+    {
+        $this->links = count($directories) > 1 ? new SuiteLinks($directories) : null;
+        $this->linked = [];
     }
 
     /**
@@ -39,21 +53,27 @@ final class Shard implements \Stringable
         $times = $this->times ? $this->times->estimate($tests) : array_map(Repetition::timesOf(...), $tests);
         $groups = [];
         foreach ($this->groups($tests, $times) as $group) {
-            $groups[] = [array_sum(array_intersect_key($times, $group)), $group];
+            $groups[] = [self::sum($times, $group), $group];
         }
         usort($groups, static fn(array $a, array $b) => $b[0] <=> $a[0]);
         $own = $dealt = [];
+        $plan = [];
         foreach ($groups as [$time, $group]) {
-            $shard = $this->shardOfDependencies($group) ?? min($this->loads)[2];
+            $links = array_unique(array_filter(array_map($this->linkOf(...), $group), is_string(...)));
+            $known = array_intersect_key($this->linked, array_flip($links));
+            $shard = $known ? min($known) : $this->shardOfDependencies($group) ?? min($this->loads)[2];
+            $this->linked += array_fill_keys($links, $shard);
             $this->loads[$shard] = [$this->loads[$shard][0] + $time, $this->loads[$shard][1] + count($group), $shard];
-            foreach ($group as $test) {
+            foreach ($group as $i => $test) {
                 $dealt[Descriptor::getTestSignature($test)][$shard] = $shard;
+                $plan[] = "$shard $i " . Descriptor::getTestSignature($test);
             }
             if ($shard === $this->number - 1) {
                 $own += $group;
             }
         }
         $this->dealt = $dealt + $this->dealt;
+        $this->plan = hash('xxh32', $this->plan . implode("\n", $plan));
         ksort($own);
         return array_values($own);
     }
@@ -70,11 +90,41 @@ final class Shard implements \Stringable
     {
         $share = max(1, intdiv(array_sum($times), $this->total));
         $groups = [];
-        foreach (TestOrder::connected($tests, self::familyOf(...)) as $family) {
-            $pieces = (int) ceil(array_sum(array_intersect_key($times, $family)) / $share);
-            array_push($groups, ...$pieces > 1 ? self::cut(TestOrder::connected($family), $times, $pieces) : [$family]);
+        foreach (TestOrder::connected($tests, self::familyOf(...), $this->linkOf(...)) as $family) {
+            $links = array_unique(array_filter(array_map($this->linkOf(...), $family), is_string(...)));
+            if (count($links) < 2 && self::sum($times, $family) <= $share) {
+                $groups[] = $family;
+                continue;
+            }
+            // tests that are linked may have to go to different shards
+            $free = [];
+            foreach (TestOrder::connected($family, $this->linkOf(...)) as $group) {
+                array_any($group, fn(TestInterface $test) => $this->linkOf($test) !== null) ? $groups[] = $group : $free[] = $group;
+            }
+            if ($free) {
+                $time = array_sum(array_map(static fn(array $group) => self::sum($times, $group), $free));
+                array_push($groups, ...self::cut($free, $times, max(1, (int) ceil($time / $share))));
+            }
         }
         return $groups;
+    }
+
+    private function linkOf(TestInterface $test): ?string
+    {
+        return $this->links?->of($test);
+    }
+
+    /**
+     * @param array<int, int> $times
+     * @param array<int, TestInterface> $group
+     */
+    private static function sum(array $times, array $group): int
+    {
+        $sum = 0;
+        foreach ($group as $i => $_) {
+            $sum += $times[$i];
+        }
+        return $sum;
     }
 
     private static function familyOf(TestInterface $test): ?string
@@ -94,11 +144,11 @@ final class Shard implements \Stringable
      */
     private static function cut(array $groups, array $times, int $pieces): array
     {
-        $total = array_sum(array_map(static fn(array $group) => array_sum(array_intersect_key($times, $group)), $groups));
+        $total = array_sum(array_map(static fn(array $group) => self::sum($times, $group), $groups));
         $cut = [];
         $time = 0;
         foreach ($groups as $group) {
-            $own = array_sum(array_intersect_key($times, $group));
+            $own = self::sum($times, $group);
             // the middle of a group decides to which piece it belongs
             $piece = $total ? min($pieces - 1, intdiv((2 * $time + $own) * $pieces, 2 * $total)) : 0;
             $cut[$piece] = ($cut[$piece] ?? []) + $group;
@@ -121,9 +171,8 @@ final class Shard implements \Stringable
                 if (isset($own[$name]) || !isset($this->dealt[$name])) {
                     continue;
                 }
-                $common = $shards === null ? $this->dealt[$name] : array_intersect_key($shards, $this->dealt[$name]);
-                // it would be skipped on each machine, and none of them would fail
-                $shards = $common ?: throw new ConfigurationException(Descriptor::getTestFullName($test) . " can't run in any shard, as the tests of earlier suites it needs, such as $name, are in different ones. Move them to the same suite, or to one class with #[Depends] between them");
+                // without a common one, the test fails as it misses the others
+                $shards = array_intersect_key($shards ?? $this->dealt[$name], $this->dealt[$name]) ?: $shards;
             }
         }
         return $shards ? min($shards) : null;
@@ -131,6 +180,6 @@ final class Shard implements \Stringable
 
     public function __toString(): string
     {
-        return "$this->number/$this->total" . ($this->times ? ", balanced by the times of {$this->times->count()} tests" : '');
+        return "[Shard $this->number/$this->total] plan $this->plan" . ($this->times ? ", balanced by the times of {$this->times->count()} tests" : '');
     }
 }

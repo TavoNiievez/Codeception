@@ -16,6 +16,9 @@ final class Dependencies
     /** @var array<string, bool> */
     private array $loaded = [];
 
+    /** @var array<string, true> signatures of tests that may not run */
+    public private(set) array $excluded = [];
+
     /**
      * @param TestInterface[] $unselected that were loaded, but not selected
      * @param \Closure(string): TestInterface[] $load reads more tests, given the signature of one of them
@@ -45,7 +48,11 @@ final class Dependencies
                 }
                 $seen[$name] = true;
                 isset($this->others[$name]) || $this->loadNamed($name);
-                foreach (array_filter($this->others[$name] ?? [], $this->mayRun) as $needed) {
+                $found = array_filter($this->others[$name] ?? [], $this->mayRun);
+                if (!$found && isset($this->others[$name])) {
+                    $this->excluded[$name] = true;
+                }
+                foreach ($found as $needed) {
                     $added[] = $queue[] = $needed;
                 }
             }
