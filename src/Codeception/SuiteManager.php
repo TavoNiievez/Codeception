@@ -8,6 +8,7 @@ use Codeception\Event\FailEvent;
 use Codeception\Event\SuiteEvent;
 use Codeception\Exception\ConfigurationException;
 use Codeception\Internal\ActorGenerator;
+use Codeception\Internal\Attributes;
 use Codeception\Internal\ClassFixtures;
 use Codeception\Internal\Coverage;
 use Codeception\Internal\Dependencies;
@@ -28,10 +29,14 @@ use Codeception\Lib\GroupManager;
 use Codeception\Lib\ModuleContainer;
 use Codeception\Lib\Notification;
 use Codeception\Test\Loader;
+use Codeception\Test\Metadata;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
 class SuiteManager
 {
+    /** Their loaders have done it. */
+    private const array PRELOADED = [Test\Cest::class, Test\Cept::class, Test\Gherkin::class];
+
     public readonly Di $di;
 
     protected readonly ModuleContainer $moduleContainer;
@@ -128,20 +133,41 @@ class SuiteManager
     {
         $this->loadBootstrap();
         $tests = $others = [];
+        $current = [
+            'actor' => $this->actor,
+            'suite' => $this->settings['name'],
+            'suite_namespace' => $this->settings['suite_namespace'] ?? '',
+            'env' => (string) $this->settings['current_environment'],
+            'modules' => $this->moduleContainer->all(),
+        ];
+        $services = $this->services();
         foreach ($this->read(static fn(Loader $loader) => $loader->loadTests($path)) as $test) {
-            $isSelected = $this->options->filter?->accepts($test) !== false && $this->belongsHere($test) && $this->isInSelectedGroup($test);
-            $isSelected ? $tests[] = $test : $others[] = $test;
+            $metadata = $test->getMetadata();
+            if ($this->options->filter?->accepts($test) === false || !$this->belongsHere($test, $metadata) || ($this->options->groups && !array_intersect($this->options->groups, $metadata->getGroups()))) {
+                $others[] = $test;
+                continue;
+            }
+            $metadata->setCurrent($current);
+            $metadata->shareServices($services);
+            if (!in_array($test::class, self::PRELOADED, true) && method_exists($test, 'preload')) {
+                $test->preload();
+            }
+            $tests[] = $test;
         }
-        if ($isRun) {
-            $isComplete = $path === null || $path === '';
-            $load = fn(string $name) => $isComplete ? [] : $this->read(static fn(Loader $loader) => $loader->loadTestsNamed($name));
-            $added = new Dependencies($others, $load, $this->belongsHere(...))->missingFor([...$this->suite->getTests(), ...$tests]);
-            $this->addedTests = count($added);
-            array_push($tests, ...$added);
-        }
-        $this->connect($tests);
         $tests = [...$this->suite->getTests(), ...$tests];
         if (array_any($tests, static fn(TestInterface $test) => $test->getMetadata()->getDependencies() !== [])) {
+            if ($isRun) {
+                $isComplete = $path === null || $path === '';
+                $load = fn(string $name) => $isComplete ? [] : $this->read(static fn(Loader $loader) => $loader->loadTestsNamed($name));
+                $added = new Dependencies($others, $load, fn(TestInterface $test) => $this->belongsHere($test, $test->getMetadata()))->missingFor($tests);
+                $this->addedTests = count($added);
+                foreach ($added as $test) {
+                    $test->getMetadata()->setCurrent($current);
+                    $test->getMetadata()->shareServices($services);
+                    method_exists($test, 'preload') && !in_array($test::class, self::PRELOADED, true) && $test->preload();
+                }
+                array_push($tests, ...$added);
+            }
             $tests = TestOrder::resolveDependencies($tests);
         }
         if ($this->options->shard) {
@@ -150,7 +176,7 @@ class SuiteManager
         if ($this->isShuffled()) {
             $tests = TestOrder::resolveDependencies(TestOrder::shuffle($tests, $this->options->seed));
         }
-        $this->suite->setTests($isRun ? Repetition::expand($tests) : $tests);
+        $this->suite->setTests($isRun && Attributes::$concernRunner ? Repetition::expand($tests) : $tests);
     }
 
     public function countAddedTests(): int
@@ -172,40 +198,14 @@ class SuiteManager
     }
 
     /** Whether the test can run in this environment, and wasn't excluded. */
-    private function belongsHere(TestInterface $test): bool
+    private function belongsHere(TestInterface $test, Metadata $metadata): bool
     {
-        $metadata = $test->getMetadata();
         if ($metadata->getEnv() && !$this->matchesEnvironment($test, $this->settings['current_environment'])) {
             return false;
         }
         $this->groups ??= new GroupManager($this->configuredGroups = array_replace(Configuration::config()['groups'], $this->settings['groups']));
         $metadata->setGroups($this->configuredGroups ? $this->groups->groupsForTest($test) : $metadata->getGroups());
         return !$this->options->skipGroups || !array_intersect($this->options->skipGroups, $metadata->getGroups());
-    }
-
-    private function isInSelectedGroup(TestInterface $test): bool
-    {
-        return !$this->options->groups || array_intersect($this->options->groups, $test->getMetadata()->getGroups());
-    }
-
-    /** @param TestInterface[] $tests */
-    private function connect(array $tests): void
-    {
-        $current = [
-            'actor' => $this->actor,
-            'suite' => $this->settings['name'],
-            'suite_namespace' => $this->settings['suite_namespace'] ?? '',
-            'env' => (string) $this->settings['current_environment'],
-            'modules' => $this->moduleContainer->all(),
-        ];
-        $services = $this->services();
-        foreach ($tests as $test) {
-            $test->getMetadata()->setCurrent($current);
-            $test->getMetadata()->shareServices($services);
-            if (!in_array($test::class, [Test\Cest::class, Test\Cept::class, Test\Gherkin::class], true) && method_exists($test, 'preload')) {
-                $test->preload();
-            }
-        }
     }
 
     private function services(): array
@@ -267,9 +267,9 @@ class SuiteManager
             Notification::warning("'report_useless_tests' has no effect, as only PHPUnit counts assertions", '');
         }
         $tests = $this->suite->getTests();
-        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, $reportsUseless, TestOrder::cycles($tests), $this->options->attempts);
+        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, $reportsUseless, $tests, $this->options->attempts);
         $result->remembersTests() && $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
-        $separate = $this->options->isSeparateProcess ? [] : array_filter($tests, SeparateProcess::isNeededFor(...));
+        $separate = $this->options->isSeparateProcess || !Attributes::$concernRunner ? [] : array_filter($tests, SeparateProcess::isNeededFor(...));
         $process = $separate ? new SeparateProcess($this->settings, $this->options, $this->dispatcher) : null;
         // separate processes set classes up themselves
         $fixtures = new ClassFixtures(array_diff_key($tests, $separate));

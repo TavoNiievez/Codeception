@@ -31,9 +31,6 @@ final class Dependencies
      */
     public function missingFor(array $tests): array
     {
-        if (!array_any($tests, static fn(TestInterface $test) => $test->getMetadata()->getDependencies() !== [])) {
-            return [];
-        }
         $this->remember($this->unselected);
         $seen = $added = [];
         foreach ($tests as $test) {

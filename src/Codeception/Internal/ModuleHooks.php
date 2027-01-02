@@ -36,9 +36,6 @@ final class ModuleHooks implements EventSubscriberInterface
 
     public ?Module $coverage = null;
 
-    /** While a test runs in a separate process, which has modules of its own. */
-    public bool $isPaused = false;
-
     public function __construct(private readonly ModuleContainer $container)
     {
     }
@@ -89,9 +86,6 @@ final class ModuleHooks implements EventSubscriberInterface
 
     public function before(TestEvent $event): void
     {
-        if ($this->isPaused) {
-            return;
-        }
         $test = $event->getTest();
         ($test instanceof Cest || $test instanceof TestCaseWrapper) && $test->prepare();
         foreach ($this->implementing('_before') as $module) {
@@ -101,7 +95,7 @@ final class ModuleHooks implements EventSubscriberInterface
 
     public function failed(FailEvent $event): void
     {
-        if (!$this->isFailureKnown && !$this->isPaused) {
+        if (!$this->isFailureKnown) {
             $this->isFailureKnown = true;
             $fail = $event->getFail();
             $this->callAll('_failed', $event->getTest(), $fail instanceof \Exception ? $fail : new ThrowableWrapper($fail));
@@ -110,9 +104,6 @@ final class ModuleHooks implements EventSubscriberInterface
 
     public function after(TestEvent $event): void
     {
-        if ($this->isPaused) {
-            return;
-        }
         $this->isFailureKnown = true;
         $this->callAll('_after', $event->getTest());
         $this->callAll('_resetConfig');
@@ -125,9 +116,6 @@ final class ModuleHooks implements EventSubscriberInterface
 
     public function beforeStep(StepEvent $event, string $name, EventDispatcherInterface $dispatcher): void
     {
-        if ($this->isPaused) {
-            return;
-        }
         $modules = $this->implementing('_beforeStep');
         if (!$modules) {
             $dispatcher->removeListener($name, [$this, 'beforeStep']);
@@ -140,9 +128,6 @@ final class ModuleHooks implements EventSubscriberInterface
 
     public function afterStep(StepEvent $event, string $name, EventDispatcherInterface $dispatcher): void
     {
-        if ($this->isPaused) {
-            return;
-        }
         $modules = $this->implementing('_afterStep');
         if (!$modules) {
             $dispatcher->removeListener($name, [$this, 'afterStep']);

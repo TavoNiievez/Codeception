@@ -15,7 +15,6 @@ use Codeception\Lib\Console\Output;
 use Codeception\Lib\Notification;
 use Codeception\ResultAggregator;
 use Codeception\SuiteManager;
-use Codeception\Test\Cest;
 use Codeception\Test\Descriptor;
 use Codeception\Test\Interfaces\ScenarioDriven;
 use Codeception\Test\Test;
@@ -39,17 +38,15 @@ final readonly class SeparateProcess
     {
     }
 
+    /** Annotations of these names, whose values are texts, have no effect, as in PHPUnit. */
     public static function isNeededFor(TestInterface $test): bool
     {
-        $class = match (true) {
-            $test instanceof TestCaseWrapper => $test->className(),
-            $test instanceof Cest => $test->getTestInstance()::class,
-            default => null,
-        };
-        return $class !== null && Attributes::needsSeparateProcess($class, $test->getMetadata()->getParam());
+        $params = $test->getMetadata()->getParam();
+        return in_array(true, [...$params['runinseparateprocess'] ?? [], ...$params['runtestsinseparateprocesses'] ?? []], true);
     }
 
-    public function run(Test $test, ?Coverage $coverage): Attempt
+    /** @return array{Status, \Throwable[], float, int} status, failures, time and assertions */
+    public function run(Test $test, ?Coverage $coverage): array
     {
         $result = $this->execute($this->instructions($test, $coverage));
         Notification::import($result['notifications']);
@@ -69,8 +66,7 @@ final readonly class SeparateProcess
             $test->getMetadata()->addReport((string) $type, $report);
         }
         $this->repeatSteps($test, $result['steps']);
-        $status = Status::from($result['status']);
-        return new Attempt($status, $result['fails'], TestRunner::decisive($result['fails'], $status), $result['time'], $result['assertions'], isStarted: true);
+        return [Status::from($result['status']), $result['fails'], $result['time'], $result['assertions']];
     }
 
     /**

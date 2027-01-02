@@ -31,8 +31,11 @@ final class Attributes
     /** @var array<class-string, array<string, list<mixed>>> */
     private static array $classes = [];
 
-    /** @var array<class-string, bool> */
-    private static array $separateClasses = [];
+    /** Attributes that change how often or where a test is run. */
+    private const array OF_RUNNER = ['repeat' => 1, 'retry' => 1, 'runinseparateprocess' => 1, 'runtestsinseparateprocesses' => 1];
+
+    /** Whether any test has one of them. Most projects have none, so nobody needs to ask each test. */
+    public static bool $concernRunner = false;
 
     /** @return array<string, list<mixed>> */
     public static function ofMethod(\ReflectionClass $class, string $method): array
@@ -44,30 +47,19 @@ final class Attributes
 
     public static function ofClass(\ReflectionClass $class): array
     {
-        return self::$classes[$class->name] ??= array_diff_key(self::read($class), ['before' => 1, 'after' => 1, 'example' => 1, 'dataprovider' => 1]);
+        return self::$classes[$class->name] ??= self::inherited($class) + array_diff_key(self::read($class), ['before' => 1, 'after' => 1, 'example' => 1, 'dataprovider' => 1]);
     }
 
-    /**
-     * Annotations of these names have no effect, as in PHPUnit.
-     *
-     * @param class-string $class
-     */
-    public static function needsSeparateProcess(string $class, array $params): bool
+    /** The only attribute that PHPUnit also takes from parent classes. */
+    private static function inherited(\ReflectionClass $class): array
     {
-        if (in_array(true, $params['runinseparateprocess'] ?? [], true)) {
-            return true;
-        }
-        return self::$separateClasses[$class] ??= self::hasSeparateTests(new \ReflectionClass($class));
-    }
-
-    private static function hasSeparateTests(\ReflectionClass $class): bool
-    {
-        for (; $class; $class = $class->getParentClass()) {
-            if (in_array(true, self::ofClass($class)['runtestsinseparateprocesses'] ?? [], true)) {
-                return true;
+        for ($parent = $class->getParentClass(); $parent; $parent = $parent->getParentClass()) {
+            if ($parent->getAttributes(\PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses::class)) {
+                self::$concernRunner = true;
+                return ['runtestsinseparateprocesses' => [true]];
             }
         }
-        return false;
+        return [];
     }
 
     private static function read(\ReflectionClass|\ReflectionMethod $reflection): array
@@ -83,6 +75,7 @@ final class Attributes
                 continue;
             }
             $name = strtolower($match[1]);
+            self::$concernRunner = self::$concernRunner || isset(self::OF_RUNNER[$name]);
             if ($name === 'examples') {
                 $examples[] = $attribute->getArguments();
                 continue;

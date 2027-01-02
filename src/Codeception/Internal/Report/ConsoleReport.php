@@ -184,7 +184,7 @@ final class ConsoleReport implements EventSubscriberInterface
         $soft = $outcome->softFailures();
         $mark = $soft ? ' ' . ($soft > 1 ? "{$soft}x" : '') . '[F]' : '';
         $title = Descriptor::getTestAsString($outcome->test);
-        $end = $mark . sprintf(' (%.2fs%s)', $outcome->time, $outcome->attempts > 1 ? ", attempt $outcome->attempts" : '');
+        $end = $mark . ($outcome->attempts > 1 ? sprintf(' (%.2fs, attempt %d)', $outcome->time, $outcome->attempts) : sprintf(' (%.2fs)', $outcome->time));
         $beginning = '';
         if ($this->isInteractive) {
             // inserts or deletes characters in front of what the test has printed
