@@ -98,11 +98,12 @@ final class Descriptor
     {
         $index = $metadata->getIndex();
         $example = $metadata->getCurrent('example');
+        $repetition = $metadata->repetition ? " | repetition {$metadata->repetition->number} of {$metadata->repetition->times}" : '';
         return match (true) {
             $example !== null => ' | ' . new Comment('', (array) $example)->getArgumentsAsString(80),
             is_string($index) => " | \"$index\"",
             $index !== null => " | #$index",
             default => '',
-        };
+        } . $repetition;
     }
 }

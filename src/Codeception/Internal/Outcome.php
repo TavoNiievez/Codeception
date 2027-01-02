@@ -17,12 +17,13 @@ final readonly class Outcome
         public string $suite,
         public array $fails = [],
         public ?\Throwable $problemOfListener = null,
+        public int $attempts = 1,
     ) {
     }
 
     public function withError(\Throwable $error): self
     {
-        return new self($this->test, Status::Error, $this->time, $this->assertions, $this->suite, [...$this->fails, $error], $this->problemOfListener);
+        return new self($this->test, Status::Error, $this->time, $this->assertions, $this->suite, [...$this->fails, $error], $this->problemOfListener, $this->attempts);
     }
 
     public function statusOf(\Throwable $fail): Status

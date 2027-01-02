@@ -1,7 +1,23 @@
 #### Unreleased
 
+**Attributes of PHPUnit that had no effect:**
+
+* `#[RunInSeparateProcess]`, `#[RunTestsInSeparateProcesses]` and `#[PreserveGlobalState]` work, in test cases and in Cests ([#5414](https://github.com/Codeception/Codeception/issues/5414)). The process loads the configuration, the modules and the file of the test again, so `_beforeSuite` of modules runs there as well: a `Db` module with `populate: true` loads its dump for each of these tests. Extensions don't run there, they get the events of the test and its steps in the main process once the test is over. Tests that end the process or cause a fatal error are errors instead of the end of the run
+* `#[Repeat]` and `#[Retry]` of PHPUnit 13 work, in test cases and in Cests. Unlike in PHPUnit, the tests may depend on others and don't need the return type `void`
+
+**Flaky tests:**
+
+* `codecept run --retry 3`, or `settings: retry: 3`, attempts each failed test up to three times. `#[Codeception\Attribute\Retry(3)]` does so for one test and wins over the option, so `#[Retry(1)]` turns it off. Tests that passed only then are listed as flaky at the end of the run
+* Modules and listeners get `test.before` and `test.after` for each attempt. Failures of attempts that are followed by another one cause the new event `test.retry` instead of `test.fail` or `test.error`. Test formats whose tests keep a state of their own have to override `resetForRetry()` of `Codeception\Test\Test`
+
+**Shards:**
+
+* `--shard` deals tests out one by one instead of cutting the list into pieces, so slow tests next to each other no longer end up on one machine, and examples of a single test are split as well ([#6689](https://github.com/Codeception/Codeception/issues/6689)). Small suites are spread over all shards instead of running in the first one
+* `--shard-times "reports/*.xml"`, or `settings: shard-times`, balances shards by the times in JUnit XML reports of earlier runs. All machines need the same reports
+
 **Dependencies:**
 
+* Tests that selected ones depend on run as well, no matter if a file, a name, a filter or a group was given: `codecept run Unit ShopCest:pays` also runs `ShopCest:logsIn` ([#5427](https://github.com/Codeception/Codeception/issues/5427)). They were left out, so the selected test was skipped and the run succeeded. Tests of other suites or environments and those excluded with `-x` are still not added
 * `psy/psysh` is no longer installed with Codeception. Projects that use `$I->pause()` or `codecept console` need `composer require --dev psy/psysh`. The phar and the Docker images contain it
 
 **Less memory:**
@@ -11,6 +27,7 @@
 
 **Behaviour changes:**
 
+* `--shard` splits tests differently than before: update all machines of a build at once. Tests that need another one to run first, without `#[Depends]` telling so, may end up in another shard than it
 * Listeners of `suite.after` and later events get the name of the class instead of the text of such objects and constraints from steps of passed tests. The output of steps and all reports show the text as before. Extensions that need it can read it at `test.end`
 
 **Fixed:**

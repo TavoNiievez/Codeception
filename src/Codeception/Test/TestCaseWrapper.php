@@ -35,6 +35,9 @@ class TestCaseWrapper extends Test
 
     private ?string $signature = null;
 
+    /** What the test has printed in a separate process. */
+    private ?string $output = null;
+
     /** @param array<string, list<mixed>>|null $params */
     public function __construct(TestCase $testCase, ?array $params = null)
     {
@@ -135,6 +138,27 @@ class TestCaseWrapper extends Test
         $testCase instanceof Unit && $testCase->setMetadata($this->getMetadata());
     }
 
+    public function resetForRetry(): void
+    {
+        parent::resetForRetry();
+        $this->forgetTestCase();
+    }
+
+    private function forgetTestCase(): void
+    {
+        if ($this->testCase) {
+            [$this->dataName, $this->data] = [$this->testCase->dataName(), $this->testCase->providedData()];
+        }
+        $this->testCase = $this->state = $this->scenario = null;
+    }
+
+    public function __clone()
+    {
+        parent::__clone();
+        // test cases of other formats may need more to be created
+        static::class === self::class && $this->forgetTestCase();
+    }
+
     public function release(): ?Scenario
     {
         static $scenarioOf = null;
@@ -170,6 +194,51 @@ class TestCaseWrapper extends Test
         $this->configureBackups($case);
         ErrorHandler::run($this->getMetadata()->getParam(), static fn() => PhpUnit::run($case));
         self::$results[$this->getSignature()] = $case->result();
+    }
+
+    /**
+     * @internal
+     * @return array<string, mixed> what the test has returned and what the ones it depends on have returned, by signature
+     */
+    public function exportResults(): array
+    {
+        return array_intersect_key(self::$results, array_flip([$this->getSignature(), ...$this->fetchDependencies()]));
+    }
+
+    /**
+     * @internal
+     * @param array<string, mixed> $results
+     */
+    public static function importResults(array $results): void
+    {
+        self::$results = $results + self::$results;
+    }
+
+    /**
+     * @internal
+     * @return string|null the data set, unless it can't be serialized
+     */
+    public function exportData(): ?string
+    {
+        try {
+            return serialize($this->testCase ? $this->testCase->providedData() : $this->data);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** @internal */
+    public function importData(int|string $name, string $data): void
+    {
+        $this->forgetTestCase();
+        $this->getMetadata()->setIndex($name);
+        [$this->dataName, $this->data] = [$name, unserialize($data)];
+    }
+
+    /** @internal */
+    public function setOutput(string $output): void
+    {
+        $this->output = $output;
     }
 
     /**
@@ -217,7 +286,7 @@ class TestCaseWrapper extends Test
 
     public function getOutput(): string
     {
-        return !$this->testCase || $this->testCase->expectsOutput() ? '' : $this->testCase->output();
+        return $this->output ?? (!$this->testCase || $this->testCase->expectsOutput() ? '' : $this->testCase->output());
     }
 
     public function getReportFields(): array

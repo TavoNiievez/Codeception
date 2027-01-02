@@ -138,6 +138,13 @@ abstract class Test implements TestInterface, Descriptive, Reported, KnownToPhpU
         ];
     }
 
+    /** Called before the test is attempted again. Formats whose tests keep more state have to override it. */
+    public function resetForRetry(): void
+    {
+        $this->getMetadata()->forgetResults();
+        $this->additionalAssertions = 0;
+    }
+
     public function __clone()
     {
         $this->metadata = $this->metadata ? clone $this->metadata : null;

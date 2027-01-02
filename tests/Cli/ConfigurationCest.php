@@ -65,6 +65,8 @@ final class ConfigurationCest
     #[Examples('fail-fast: 0', [], 'Tests: 3, ', 'COMMAND DID NOT')]
     #[Examples('shard: 1/3', [], 'Tests: 1, ', ': B')]
     #[Examples('shard: 1/3', ['--shard', '3/3'], 'OK (1 test', ': A')]
+    #[Examples('retry: 2', [], 'attempt 2)', 'attempt 3')]
+    #[Examples('retry: 2', ['--retry', '1'], 'Errors: 1', 'attempt 2')]
     #[Examples('report: true', [], 'Codeception Results', '✔')]
     #[Examples('groups: [b]', [], ': B', ': A')]
     #[Examples('groups: [b]', ['-g', 'c'], ': C', ': B')]

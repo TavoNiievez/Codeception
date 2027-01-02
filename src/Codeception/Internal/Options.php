@@ -32,7 +32,6 @@ final readonly class Options
      * @param string[] $skipGroups
      * @param string[] $skipSuites
      * @param string[] $extensions
-     * @param array{int, int}|null $shard
      * @param array<string, string|null> $reports
      * @param array<string, mixed> $input
      */
@@ -45,9 +44,10 @@ final readonly class Options
         public array $skipSuites = [],
         public array $extensions = [],
         public ?Filter $filter = null,
-        public ?array $shard = null,
+        public ?Shard $shard = null,
         public int $seed = 0,
         public int $failFast = 0,
+        public int $attempts = 1,
         public bool $noRebuild = false,
         public bool $compact = false,
         public bool $steps = false,
@@ -55,12 +55,14 @@ final readonly class Options
         public bool $noArtifacts = false,
         public bool $interactive = true,
         public ?string $bootstrap = null,
+        public ?Output $output = null,
+        public bool $isSeparateProcess = false,
         public array $reports = [],
         private array $input = [],
     ) {
     }
 
-    public static function fromInput(InputInterface $input): self
+    public static function fromInput(InputInterface $input, ?Output $output = null): self
     {
         $reports = [];
         foreach (self::REPORTS as $type => $file) {
@@ -75,6 +77,11 @@ final readonly class Options
         if ($shard !== null && (!preg_match('~^(\d+)/(\d+)$~', $shard, $match) || $match[1] < 1 || $match[1] > $match[2])) {
             throw new ConfigurationException("Shard must be given as N/TOTAL, e.g. 1/3, got $shard");
         }
+        $retry = $input->getOption('retry');
+        if ($retry !== null && !preg_match('~^[1-9]\d*$~D', $retry)) {
+            throw new ConfigurationException("Retry must be given as the number of attempts, e.g. 3, got $retry");
+        }
+        $times = $input->getOption('shard-times');
         $filter = (string) ($input->getOption('filter') ?? $input->getOption('grep'));
         $failFast = $input->getOption('fail-fast');
         $names = static fn(string $option) => array_merge(...array_map(static fn(string $names) => explode(',', $names), $input->getOption($option)));
@@ -87,9 +94,10 @@ final readonly class Options
             skipSuites: $names('skip'),
             extensions: $input->getOption('ext'),
             filter: $filter === '' ? null : new Filter($filter),
-            shard: $shard === null ? null : [(int) $match[1], (int) $match[2]],
+            shard: $shard === null ? null : new Shard((int) $match[1], (int) $match[2], $times === null ? null : TestTimes::read($times)),
             seed: (int) ($input->getOption('seed') ?? random_int(1, mt_getrandmax())),
             failFast: $failFast === [] ? 0 : max(0, (int) $failFast ?: 1),
+            attempts: (int) ($retry ?? 1),
             noRebuild: $input->getOption('no-rebuild'),
             compact: $input->getOption('report'),
             steps: $input->getOption('steps') && !$input->getOption('silent'),
@@ -97,6 +105,7 @@ final readonly class Options
             noArtifacts: $input->getOption('no-artifacts'),
             interactive: !$input->getOption('no-interaction'),
             bootstrap: $input->getOption('bootstrap') ?: null,
+            output: $output,
             reports: $reports,
             input: $input->getOptions(),
         );

@@ -103,7 +103,29 @@ class Loader
         throw new ConfigurationException("File or path not found: $path");
     }
 
+    /** Loads the files that may contain a test, given by its signature such as `LoginCest:login`. */
+    public function loadTestsNamed(string $signature): void
+    {
+        $class = strstr($signature, ':', true);
+        if ($class === false) {
+            is_file("$this->path$signature.php") && $this->loadFile("$this->path$signature.php");
+            return;
+        }
+        $name = substr((string) strrchr("\\$class", '\\'), 1);
+        foreach (preg_match('~^\w+$~', $name) ? $this->filesIn($this->path) : [] as $file) {
+            if (str_ends_with($file, '.php') && preg_match("~\bclass\s+$name\b~", Files::read($file))) {
+                $this->loadFile($file);
+            }
+        }
+    }
+
     private function loadDirectory(string $directory): void
+    {
+        array_map($this->loadFile(...), $this->filesIn($directory));
+    }
+
+    /** @return string[] */
+    private function filesIn(string $directory): array
     {
         is_dir($directory) || throw new ConfigurationException("Directory $directory of the suite does not exist");
         $isTest = fn(string $path) => array_any(self::FORMATS, static fn(string $ending) => str_ends_with($path, $ending)) || $this->formatOf($path) !== null;
@@ -114,6 +136,6 @@ class Loader
         ));
         $files = iterator_to_array($iterator, false);
         sort($files);
-        array_map($this->loadFile(...), $files);
+        return $files;
     }
 }

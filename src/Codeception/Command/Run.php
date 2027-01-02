@@ -97,6 +97,8 @@ use Symfony\Component\Console\Output\OutputInterface;
  *  --no-rebuild           Do not rebuild actor classes on start
  *  --ext (-e)             Run with extension enabled (multiple values allowed)
  *  --shard                Execute subset of tests to run tests on different machines, e.g. 1/3, 2/3, 3/3
+ *  --shard-times          Balance shards by the times in JUnit XML reports of earlier runs, e.g. "reports/*.xml". All machines need the same reports
+ *  --retry                Attempt each test up to N times, stopping at the first success
  *  --filter               Filter tests by name
  *  --grep                 Filter tests by name (alias to --filter)
  *  --no-artifacts         Don't report about artifacts
@@ -141,6 +143,8 @@ class Run extends Command
         'no-rebuild' => ['', self::FLAG, 'Do not rebuild actor classes on start'],
         'seed' => ['', self::VALUE, 'Define random seed for shuffle setting'],
         'shard' => ['', self::VALUE, 'Execute subset of tests to run tests on different machine. To split tests on 3 machines to run with shards: 1/3, 2/3, 3/3'],
+        'shard-times' => ['', self::VALUE, 'Balance shards by the times in JUnit XML reports of earlier runs, e.g. "reports/*.xml". All machines need the same reports'],
+        'retry' => ['', self::VALUE, 'Attempt each test up to N times, stopping at the first success'],
         'filter' => ['', self::VALUE, 'Filter tests by name'],
         'grep' => ['', self::VALUE, 'Filter tests by name (alias to --filter)'],
         'no-artifacts' => ['', self::FLAG, "Don't report about artifacts"],
@@ -156,6 +160,8 @@ class Run extends Command
         'fail-fast' => 'fail-fast',
         'no-rebuild' => 'no-rebuild',
         'shard' => 'shard',
+        'shard-times' => 'shard-times',
+        'retry' => 'retry',
         'no-artifacts' => 'no-artifacts',
     ];
 
@@ -183,7 +189,7 @@ class Run extends Command
         if (!$input->hasParameterOption(['--colors', '--ansi', '--no-colors', '--no-ansi'], true)) {
             $output->setDecorated($config['settings']['colors'] && (string) getenv('NO_COLOR') === '');
         }
-        $options = Options::fromInput($input);
+        $options = Options::fromInput($input, $output);
 
         $this->isRunning = true;
         $process = getmypid();

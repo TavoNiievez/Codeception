@@ -65,6 +65,96 @@ final class SelectionCest
         $I->assertSame(4, $tests);
     }
 
+    public function dealsTestsOutToShards(CliTester $I): void
+    {
+        $I->amInAProject('suites: {First: {}, Second: {}, Third: {}}');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS, 'First');
+        $I->writeTest('BTest', 'function testB() ' . Codecept::PASS, 'Second');
+        $I->writeTest('CTest', '#[C\Examples(0), C\Examples(1), C\Examples(2), C\Examples(3)] function testC($n) ' . Codecept::PASS, 'Third');
+        foreach (['1/2' => ['ATest: A', 'C | #0', 'C | #2'], '2/2' => ['BTest: B', 'C | #1', 'C | #3']] as $shard => $tests) {
+            $I->runCodecept('run', '--shard', $shard);
+            $I->seeInOutput('OK (3 tests');
+            array_map($I->seeInOutput(...), $tests);
+        }
+    }
+
+    public function balancesShardsByTimesOfReports(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', '#[C\Examples(0), C\Examples(1)] function testA($n) ' . Codecept::PASS . ' function testB() ' . Codecept::PASS . ' #[C\Depends("testB")] function testC() ' . Codecept::PASS);
+        $I->writeProjectFile('tests/Unit/DCest.php', '<?php class DCest { #[Codeception\Attribute\Examples("x"), Codeception\Attribute\Examples("y")] function shows() {} function isNew() {} }');
+        $I->runCodecept('run', '--xml', '--filter', '/^(?!.*isNew)/');
+        $report = preg_replace('~ time="[^"]*"~', ' time="0.1"', $I->grabProjectFile('out/report.xml'));
+        $report = preg_replace('~(name="testA with data set \#1"[^>]*|feature="shows \| &quot;y&quot;"[^>]*) time="0.1"~', '$1 time="5"', $report, -1, $changed);
+        $I->assertSame(2, $changed);
+        $I->writeProjectFile('reports/a.xml', $report);
+        foreach (['1/3' => ['Shows | "y"'], '2/3' => ['A | #1'], '3/3' => ['A | #0', 'B', 'C', 'Shows | "x"', 'Is new']] as $shard => $tests) {
+            $I->runCodecept('run', '--shard', $shard, '--shard-times', 'reports/*.xml');
+            $I->seeInOutput("[Shard $shard, balanced by the times of 6 tests]");
+            array_map(static fn(string $test) => $I->seeInOutput(": $test ("), $tests);
+            $I->seeInOutput('OK (' . count($tests) . ' test');
+        }
+    }
+
+    public function needsReportsToBalanceShards(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
+        $I->runCodecept('run', '--shard', '1/2', '--shard-times', 'missing/*.xml');
+        $I->seeSuccess();
+        $I->seeInOutput('Shards are balanced by the number of tests, as no report matches missing/*.xml');
+        $I->writeProjectFile('broken.xml', '<testsuites>');
+        $I->runCodecept('run', '--shard', '1/2', '--shard-times', 'broken.xml');
+        $I->seeFailure();
+        $I->seeInOutput('broken.xml is no JUnit XML report');
+        $I->runCodecept('run', '-o', 'settings: shard-times: broken.xml'); // only matters for shards
+        $I->seeSuccess();
+    }
+
+    /** @param Example<array{list<string>, string, list<string>}> $example */
+    #[Examples(['Unit', 'BTest:testC'], '3 more tests', ['A', 'A2', 'B', 'C'])]
+    #[Examples(['Unit', 'BTest:testC', '--shard', '1/1'], '3 more tests', ['A', 'A2', 'B', 'C'])]
+    #[Examples(['Unit', '--filter', 'testC'], '3 more tests', ['A', 'A2', 'B', 'C'])]
+    #[Examples(['Unit', '-g', 'chosen'], '3 more tests', ['A', 'A2', 'B', 'C'])]
+    #[Examples(['Unit', 'BTest:testB'], '2 more tests', ['A', 'A2', 'B'])]
+    #[Examples(['Unit', 'ACest:uses'], '1 more test,', ['A2', 'Uses'])]
+    #[Examples(['Unit', 'sub/ATest:testA$'], 'OK', ['A'])]
+    public function runsDependenciesOfSelectedTests(CliTester $I, Example $example): void
+    {
+        [$arguments, $message, $tests] = $example;
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeProjectFile('tests/Unit/sub/ATest.php', '<?php class ATest extends PHPUnit\Framework\TestCase { function testA() ' . Codecept::PASS . ' function testA2() ' . Codecept::PASS . ' }');
+        $I->writeTest('BTest', '#[C\Depends("ATest::class")] function testB() ' . Codecept::PASS . ' #[C\Depends("testB"), C\Group("chosen")] function testC() ' . Codecept::PASS . ' function testOther() ' . Codecept::PASS);
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { #[Codeception\Attribute\Depends("ATest:testA2")] function uses() {} function other() {} }');
+        $I->runCodecept('run', ...$arguments);
+        $I->seeSuccess();
+        $I->seeInOutput($message);
+        $I->seeInOutput('OK (' . count($tests) . ' test');
+        array_map(static fn(string $test) => $I->seeInOutput(": $test ("), $tests);
+    }
+
+    public function leavesOutExcludedDependencies(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {env: {one: {}, two: {}}}}');
+        $I->writeTest('ATest', '#[C\Group("slow")] function testA() ' . Codecept::PASS . ' #[C\Env("two")] function testTwo() ' . Codecept::PASS . '
+            #[C\Depends("testA")] function testB() ' . Codecept::PASS . ' #[C\Depends("testTwo")] function testC() ' . Codecept::PASS . ' #[C\Depends("Missing:testA")] function testD() ' . Codecept::PASS);
+        foreach (['testB' => 'ATest:testA', 'testC' => 'ATest:testTwo', 'testD' => 'Missing:testA'] as $test => $needed) {
+            $I->runCodecept('run', 'Unit', "ATest:$test", '-x', 'slow', '--env', 'one', '-v');
+            $I->dontSeeInOutput('[Dependencies]');
+            $I->seeInOutput("This test depends on $needed to pass");
+        }
+    }
+
+    public function showsOnlyTheGivenTestsInDryRuns(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeProjectFile('tests/Unit/ACest.php', '<?php class ACest { function first() {} }');
+        $I->writeProjectFile('tests/Unit/BCest.php', '<?php class BCest { #[Codeception\Attribute\Depends("ACest:first")] function second() {} }');
+        $I->runCodecept('dry-run', 'Unit', 'BCest.php');
+        $I->seeInOutput('BCest: Second');
+        $I->dontSeeInOutput('ACest: First');
+    }
+
     public function selectsRangesOfDataSets(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {}}');

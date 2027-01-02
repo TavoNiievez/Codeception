@@ -32,24 +32,23 @@ final class RemoteCoverage extends Module
 
     private static ?self $active = null;
 
-    private bool $isCleared = false;
-
     /** @var array<string, string> */
     private array $cookie = [];
 
-    public function __construct(ModuleContainer $container, private readonly Module&Remote&Web $browser, private readonly array $settings, private readonly Coverage $coverage)
+    public function __construct(ModuleContainer $container, private readonly Module&Remote&Web $browser, private readonly array $settings, private readonly Coverage $coverage, private bool $isCleared = false, private readonly bool $fetches = true)
     {
         parent::__construct($container);
     }
 
-    public static function create(ModuleContainer $container, array $settings, ?Coverage $coverage): ?self
+    /** @param bool $isPart whether it only adds to the coverage that another process collects */
+    public static function create(ModuleContainer $container, array $settings, ?Coverage $coverage, bool $isPart = false): ?self
     {
         $browser = array_find($container->all(), static fn(Module $module) => $module instanceof Remote);
         if (!$coverage || !$browser || !($settings['coverage']['enabled'] ?? false)) {
             return null;
         }
         $browser instanceof Web || throw new ModuleException($browser, 'Remote code coverage needs cookies, so the module has to implement ' . Web::class . ' as well');
-        return new self($container, $browser, $settings, $coverage);
+        return new self($container, $browser, $settings, $coverage, isCleared: $isPart, fetches: !$isPart);
     }
 
     private function url(): string
@@ -57,8 +56,12 @@ final class RemoteCoverage extends Module
         return rtrim($this->settings['coverage']['c3_url'] ?? $this->browser->_getUrl(), '/');
     }
 
-    private function clear(): void
+    /** Deletes what earlier runs have left. */
+    public function clear(): void
     {
+        if ($this->isCleared) {
+            return;
+        }
         $this->isCleared = true;
         try {
             $this->request('clear');
@@ -71,7 +74,7 @@ final class RemoteCoverage extends Module
     public function _before(TestInterface $test): void
     {
         // extensions may start the server right before the suite
-        $this->isCleared || $this->clear();
+        $this->clear();
         $this->cookie = array_filter([
             'CodeCoverage' => Descriptor::getTestSignature($test),
             'CodeCoverage_Suite' => $this->settings['name'],
@@ -136,7 +139,7 @@ final class RemoteCoverage extends Module
 
     public function _afterSuite(): void
     {
-        if (!$this->isCleared) { // no test has been run
+        if (!$this->isCleared || !$this->fetches) { // no test has been run, or another process does it
             return;
         }
         if ($this->isRemote()) {

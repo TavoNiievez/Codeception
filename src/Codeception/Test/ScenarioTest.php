@@ -32,6 +32,12 @@ abstract class ScenarioTest extends Test implements ScenarioDriven
         return $this->getMetadata()->getFeature();
     }
 
+    public function resetForRetry(): void
+    {
+        parent::resetForRetry();
+        $this->scenario = null;
+    }
+
     public function __clone()
     {
         parent::__clone();

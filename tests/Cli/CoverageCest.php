@@ -115,6 +115,26 @@ final class CoverageCest
         $I->assertSame('1/1', $this->covered($I, 'Calculator'));
     }
 
+    public function coversCodeInSeparateProcesses(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/ApartTest.php', '<?php class ApartTest extends PHPUnit\Framework\TestCase { #[PHPUnit\Framework\Attributes\RunInSeparateProcess] function testIt() { $this->assertSame(3, (new Calculator())->add(1, 2)); } }');
+        $I->runCodecept('run', 'Unit', 'ApartTest', '--coverage-xml');
+        $I->seeSuccess();
+        $I->assertSame('1/1', $this->covered($I, 'Calculator'));
+    }
+
+    public function coversCodeBehindAWebServerForSeparateProcesses(CliTester $I): void
+    {
+        foreach ($I->grabProjectFiles('tests/Web/*.php') as $file) {
+            $I->writeProjectFile('tests/Web/' . basename($file), preg_replace('~public function (?=\w+\(\w*WebTester)~', '#[\PHPUnit\Framework\Attributes\RunInSeparateProcess] $0', file_get_contents($file), -1, $changed));
+            $I->assertGreaterThan(0, $changed);
+        }
+        $I->startServer();
+        $I->runCodecept('run', 'Web', '--coverage-xml');
+        $I->seeSuccess();
+        $I->assertSame('1/1', $this->covered($I, 'Calculator'));
+    }
+
     private function startApplication(CliTester $I): void
     {
         $I->writeProjectFile('index.php', <<<'PHP'

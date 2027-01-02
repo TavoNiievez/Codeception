@@ -11,12 +11,15 @@ final class Projects
     /** Directory of the project that is run, which includes the others. */
     public static string $root = '';
 
+    /** @var array{string, array<string, mixed>}|null file and overrides of this project */
+    public static ?array $main = null;
+
     /** @return iterable<string|null, array> */
     public static function load(array $shared = []): iterable
     {
         self::$root = Configuration::projectDir();
         $root = rtrim(self::$root, DIRECTORY_SEPARATOR);
-        [$file, $overrides] = [Configuration::file(), Configuration::overrides()];
+        [$file, $overrides] = self::$main = [Configuration::file(), Configuration::overrides()];
         $shared += array_diff_key($overrides, array_flip(['include', 'paths', 'namespace', 'bootstrap', 'suites']));
         $queue = Configuration::includes();
         $seen = [realpath($root) ?: $root];

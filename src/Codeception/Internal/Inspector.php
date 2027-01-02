@@ -138,7 +138,7 @@ final readonly class Inspector
         $manager = $this->createSuite();
         $path = (string) $this->path;
         $isFound = $path === '' || file_exists($path) || file_exists($this->settings['path'] . $path) || !str_ends_with($path, '.feature');
-        $manager->loadTests($isFound ? $this->path : null);
+        $manager->loadTests($isFound ? $this->path : null, isRun: false);
         $tests = array_filter($manager->getSuite()->getTests(), static fn(TestInterface $test) => $test instanceof Test && $test instanceof ScenarioDriven && ($isFound || str_ends_with($test->getMetadata()->getFilename(), "/$path")));
         $isFound || $tests || throw new ConfigurationException("File or path not found: $path");
         $modules = new DryModules($manager->getModuleContainer());

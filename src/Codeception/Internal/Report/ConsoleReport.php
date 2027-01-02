@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Codeception\Internal\Report;
 
 use Codeception\Configuration;
+use Codeception\Event\FailEvent;
 use Codeception\Event\StepEvent;
 use Codeception\Event\TestEvent;
 use Codeception\Events;
@@ -69,7 +70,7 @@ final class ConsoleReport implements EventSubscriberInterface
 
     public static function getSubscribedEvents(): array
     {
-        return [Events::TEST_START => 'printTestStart', Events::STEP_BEFORE => 'printStep'];
+        return [Events::TEST_START => 'printTestStart', Events::STEP_BEFORE => 'printStep', Events::TEST_RETRY => 'printRetry'];
     }
 
     public function listenTo(EventDispatcherInterface $dispatcher): void
@@ -77,6 +78,7 @@ final class ConsoleReport implements EventSubscriberInterface
         $printsSteps = $this->options->steps || $this->output->isDebugging();
         ($printsSteps || $this->isInteractive) && $dispatcher->addListener(Events::TEST_START, [$this, 'printTestStart']);
         $printsSteps && $dispatcher->addListener(Events::STEP_BEFORE, [$this, 'printStep']);
+        $printsSteps && $dispatcher->addListener(Events::TEST_RETRY, [$this, 'printRetry']);
     }
 
     public function startSuite(Suite $suite): void
@@ -153,6 +155,14 @@ final class ConsoleReport implements EventSubscriberInterface
         $this->output->line(($meta ? '   ' : ' ') . self::sentenceOf($step));
     }
 
+    public function printRetry(FailEvent $event): void
+    {
+        if ($this->isDetailed($event->getTest())) {
+            $this->metaStep = null;
+            $this->output->line(' ' . strtoupper(Status::of($event->getFail())->noun(1)) . ", attempted again: {$event->getFail()->getMessage()}", 'pending');
+        }
+    }
+
     public function printOutcome(Outcome $outcome): void
     {
         if ($this->options->silent || $this->isReplaced) {
@@ -165,7 +175,7 @@ final class ConsoleReport implements EventSubscriberInterface
                 Status::Failure => 'FAIL',
                 default => strtoupper($outcome->status->name),
             };
-            $this->output->line(" $name", $style);
+            $this->output->line(" $name" . ($outcome->attempts > 1 ? " at attempt $outcome->attempts" : ''), $style);
             $fail = $outcome->getFail();
             $fail && !$outcome->status->isDefect() && $this->output->line($fail->getMessage());
             $this->output->writeln('');
@@ -174,7 +184,7 @@ final class ConsoleReport implements EventSubscriberInterface
         $soft = $outcome->softFailures();
         $mark = $soft ? ' ' . ($soft > 1 ? "{$soft}x" : '') . '[F]' : '';
         $title = Descriptor::getTestAsString($outcome->test);
-        $end = $mark . sprintf(' (%.2fs)', $outcome->time);
+        $end = $mark . sprintf(' (%.2fs%s)', $outcome->time, $outcome->attempts > 1 ? ", attempt $outcome->attempts" : '');
         $beginning = '';
         if ($this->isInteractive) {
             // inserts or deletes characters in front of what the test has printed
@@ -341,7 +351,8 @@ final class ConsoleReport implements EventSubscriberInterface
     private static function isInternal(string $file): bool
     {
         $root = dirname(__DIR__, 4) . DIRECTORY_SEPARATOR;
-        return array_any([$root . 'src', $root . 'app.php'], static fn(string $path) => str_starts_with($file, $path))
+        return $file === 'Command line code' // starts separate processes
+            || array_any([$root . 'src', $root . 'app.php'], static fn(string $path) => str_starts_with($file, $path))
             || preg_match('~[/\\\\](?:codecept(?:\.phar)?$|vendor[/\\\\](?:phpunit|codeception|symfony[/\\\\](?:console|event-dispatcher))[/\\\\]|_generated[/\\\\])~', $file);
     }
 

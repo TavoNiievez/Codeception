@@ -35,6 +35,12 @@ class Cest extends ScenarioTest
         new Parser($this->getScenario(), $this->getMetadata())->parseFeature($this->getSourceCode());
     }
 
+    public function resetForRetry(): void
+    {
+        parent::resetForRetry();
+        $this->hookFailures = [];
+    }
+
     public function test(): void
     {
         $I = $this->createActor();

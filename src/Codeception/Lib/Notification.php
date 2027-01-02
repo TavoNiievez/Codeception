@@ -25,6 +25,27 @@ class Notification
         self::$messages[$message] = (self::$messages[$message] ?? 0) + 1;
     }
 
+    /**
+     * @internal
+     * @return array<string, int>
+     */
+    public static function take(): array
+    {
+        [$messages, self::$messages] = [self::$messages, []];
+        return $messages;
+    }
+
+    /**
+     * @internal
+     * @param array<string, int> $messages
+     */
+    public static function import(array $messages): void
+    {
+        foreach ($messages as $message => $times) {
+            self::$messages[$message] = (self::$messages[$message] ?? 0) + $times;
+        }
+    }
+
     /** @return string[] */
     public static function all(): array
     {

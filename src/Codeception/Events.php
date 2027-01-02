@@ -23,6 +23,8 @@ final class Events
     public const string TEST_SKIPPED = 'test.skipped';
     public const string TEST_WARNING = 'test.warning';
     public const string TEST_USELESS = 'test.useless';
+    /** A test has failed and is attempted again. Listeners get a FailEvent, but no other event about the failure. */
+    public const string TEST_RETRY = 'test.retry';
     public const string TEST_SUCCESS = 'test.success';
     public const string TEST_AFTER = 'test.after';
     public const string TEST_END = 'test.end';

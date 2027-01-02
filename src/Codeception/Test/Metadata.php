@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Codeception\Test;
 
 use Codeception\Exception\InjectionException;
+use Codeception\Internal\Repetition;
 use Codeception\Lib\Di;
 use Codeception\Lib\ModuleContainer;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -33,6 +34,9 @@ class Metadata
 
     /** @var \Throwable[] */
     public private(set) array $softFailures = [];
+
+    /** @internal */
+    public ?Repetition $repetition = null;
 
     public function getName(): string
     {
@@ -216,8 +220,14 @@ class Metadata
         $this->softFailures[] = $failure;
     }
 
-    public function __clone()
+    /** @internal */
+    public function forgetResults(): void
     {
         $this->reports = $this->softFailures = [];
+    }
+
+    public function __clone()
+    {
+        $this->forgetResults();
     }
 }

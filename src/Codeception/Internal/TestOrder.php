@@ -28,27 +28,9 @@ final class TestOrder
 
     /**
      * @param TestInterface[] $tests
-     * @return TestInterface[]
+     * @return list<array<int, TestInterface>> tests that depend on each other, with their positions
      */
-    public static function shard(array $tests, int $number, int $total): array
-    {
-        $tests = array_values($tests);
-        $part = [];
-        $position = 0;
-        foreach (self::connected($tests) as $group) {
-            if (intdiv($position * $total, count($tests)) === $number - 1) {
-                array_push($part, ...$group);
-            }
-            $position += count($group);
-        }
-        return $part;
-    }
-
-    /**
-     * @param TestInterface[] $tests
-     * @return list<TestInterface[]>
-     */
-    private static function connected(array $tests): array
+    public static function connected(array $tests): array
     {
         $tests = array_values($tests);
         $dependencies = array_map(self::dependenciesOf(...), $tests);
@@ -68,7 +50,7 @@ final class TestOrder
             }
         }
         foreach ($tests as $i => $test) {
-            $groups[$find($i)][] = $test;
+            $groups[$find($i)][$i] = $test;
         }
         return array_values($groups);
     }

@@ -317,7 +317,8 @@ final class Runner
         $this->report->startSuite($manager->getSuite());
         if ($manager->getSuite()->getTestCount()) {
             $manager->isShuffled() && $this->output->line("[Seed] $options->seed");
-            $options->shard && $this->output->line('[Shard ' . implode('/', $options->shard) . ']');
+            $options->shard && $this->output->line("[Shard {$options->shard}]");
+            ($added = $manager->countAddedTests()) && $this->output->line("[Dependencies] $added more " . ($added === 1 ? 'test' : 'tests') . ', which the selected ones depend on');
             $this->coverage?->startSuite($settings, $manager->getModuleContainer()->all());
             $this->report->listenTo($this->dispatcher);
             try {

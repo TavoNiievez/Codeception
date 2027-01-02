@@ -31,6 +31,9 @@ final class Attributes
     /** @var array<class-string, array<string, list<mixed>>> */
     private static array $classes = [];
 
+    /** @var array<class-string, bool> */
+    private static array $separateClasses = [];
+
     /** @return array<string, list<mixed>> */
     public static function ofMethod(\ReflectionClass $class, string $method): array
     {
@@ -42,6 +45,29 @@ final class Attributes
     public static function ofClass(\ReflectionClass $class): array
     {
         return self::$classes[$class->name] ??= array_diff_key(self::read($class), ['before' => 1, 'after' => 1, 'example' => 1, 'dataprovider' => 1]);
+    }
+
+    /**
+     * Annotations of these names have no effect, as in PHPUnit.
+     *
+     * @param class-string $class
+     */
+    public static function needsSeparateProcess(string $class, array $params): bool
+    {
+        if (in_array(true, $params['runinseparateprocess'] ?? [], true)) {
+            return true;
+        }
+        return self::$separateClasses[$class] ??= self::hasSeparateTests(new \ReflectionClass($class));
+    }
+
+    private static function hasSeparateTests(\ReflectionClass $class): bool
+    {
+        for (; $class; $class = $class->getParentClass()) {
+            if (in_array(true, self::ofClass($class)['runtestsinseparateprocesses'] ?? [], true)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static function read(\ReflectionClass|\ReflectionMethod $reflection): array
@@ -98,7 +124,9 @@ final class Attributes
             'dependsexternalusingshallowclone' => ['shallow clone ' . self::values('dependsexternal', $arguments)[0]],
             'small', 'medium', 'large' => [$attribute],
             'ignoredeprecations' => [[$values[0] ?? null]],
-            'withouterrorhandler' => [true],
+            'withouterrorhandler', 'runinseparateprocess', 'runtestsinseparateprocesses' => [true],
+            'repeat' => [[$arguments['times'] ?? $arguments[0], $arguments['failureThreshold'] ?? $arguments[1] ?? 1]],
+            'retry' => [[$arguments['maxAttempts'] ?? $arguments[0]]],
             'skip', 'incomplete' => [$values[0] ?? ''],
             default => array_merge(...array_map(static fn(mixed $value) => is_array($value) ? array_values($value) : [$value], $values)),
         };

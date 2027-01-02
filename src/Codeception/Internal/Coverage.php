@@ -97,6 +97,23 @@ final class Coverage
         xdebug_set_filter(XDEBUG_FILTER_CODE_COVERAGE, XDEBUG_PATH_INCLUDE, array_values(array_unique(array_merge(...array_values($prefixes)))));
     }
 
+    public function isActive(): bool
+    {
+        return $this->current !== null;
+    }
+
+    /** Ends the suite as well. */
+    public function take(): ?CodeCoverage
+    {
+        [$coverage, $this->current] = [$this->current, null];
+        return $coverage;
+    }
+
+    public function add(CodeCoverage $coverage): void
+    {
+        $this->current?->merge($coverage);
+    }
+
     public function endSuite(): void
     {
         $this->current && $this->merge($this->current);

@@ -9,6 +9,7 @@ use Codeception\Event\TestEvent;
 use Codeception\Events;
 use Codeception\Exception\InvalidTestException;
 use Codeception\Exception\UselessTestException;
+use Codeception\Lib\Notification;
 use Codeception\ResultAggregator;
 use Codeception\Test\Cest;
 use Codeception\Test\Descriptor;
@@ -29,12 +30,65 @@ final readonly class TestRunner
         private ResultAggregator $result,
         private bool $reportUseless = false,
         private array $cycles = [],
+        private int $attempts = 1,
     ) {
     }
 
-    public function run(TestInterface $test, ?\Throwable $failure = null, ?Coverage $coverage = null): Outcome
+    public function run(TestInterface $test, ?\Throwable $failure = null, ?Coverage $coverage = null, ?SeparateProcess $process = null): Outcome
     {
         $this->dispatcher->hasListeners(Events::TEST_START) && $this->dispatcher->dispatch(new TestEvent($test), Events::TEST_START);
+        $metadata = $test->getMetadata();
+        $maxAttempts = $failure ? 1 : Repetition::attemptsOf($test, $this->attempts);
+        if (($reason = $metadata->repetition?->reasonToSkip()) !== null) {
+            $failure ??= PhpUnit::skipped($reason);
+        }
+        $this->hooks->isPaused = $process !== null;
+        $problem = null;
+        $time = 0.0;
+        $failed = [];
+        try {
+            for ($number = 1; true; $number++) {
+                $attempt = $this->attempt($test, $failure, $coverage, $process);
+                $time += $attempt->time;
+                $fail = $attempt->fail;
+                if ($number >= $maxAttempts || !$fail || $fail instanceof Terminated || !$attempt->status->isDefect() || !$test instanceof Test || $this->result->shouldStop()) {
+                    break;
+                }
+                if ($problem = $this->prepareRetry($test, $fail, $attempt)) {
+                    break;
+                }
+                $failed[] = "attempt $number: " . (rtrim((string) strtok($fail->getMessage(), "\n"), '. ') ?: $fail::class);
+            }
+            [$status, $fails] = [$attempt->status, $attempt->fails];
+            if (!$problem) {
+                [$status, $fails, $problem] = $this->finish($test, $attempt, $time);
+            }
+        } finally {
+            $this->hooks->isPaused = false;
+        }
+        if ($failed && $status === Status::Success) {
+            Notification::warning("Flaky test, passed at attempt $number of $maxAttempts (" . implode('; ', $failed) . ')', Descriptor::getTestFullName($test));
+        }
+        $status->isDefect() && $metadata->repetition?->fail();
+        return new Outcome($test, $status, $time, max(0, $attempt->assertions), $this->suite, $fails, $problem, $number);
+    }
+
+    /** Returns the exception of a listener, which ends the run. */
+    private function prepareRetry(Test $test, \Throwable $fail, Attempt $attempt): ?\Throwable
+    {
+        try {
+            $this->fire(Events::TEST_RETRY, new FailEvent($test, $fail, $attempt->time));
+            $attempt->isStarted && $this->fire(Events::TEST_AFTER, $test, $attempt->time);
+        } catch (\Throwable $problem) {
+            return $problem;
+        }
+        $this->hooks->startTest(); // the attempt has failed anyway
+        $test->resetForRetry();
+        return null;
+    }
+
+    private function attempt(TestInterface $test, ?\Throwable $failure, ?Coverage $coverage, ?SeparateProcess $process): Attempt
+    {
         $metadata = $test->getMetadata();
         $time = 0.0;
         $assertions = 0;
@@ -49,6 +103,10 @@ final readonly class TestRunner
             $this->fire(Events::TEST_BEFORE, $test);
             self::failIfBlocked($metadata);
             $test instanceof Test || throw new InvalidTestException($test::class . " can't be executed, as it doesn't extend " . Test::class);
+            if ($process) {
+                $this->hooks->coverage instanceof RemoteCoverage && $this->hooks->coverage->clear();
+                return $process->run($test, $coverage);
+            }
             PhpUnit::resetAssertions();
             PhpUnit::forgetDeprecations();
             $start = hrtime(true);
@@ -74,16 +132,25 @@ final readonly class TestRunner
         if ($status === Status::Useless) {
             $fails[] = new UselessTestException($assertions === 0 ? 'This test did not perform any assertions' : "This test indicates it does not perform assertions but $assertions assertions were performed");
         }
-        $fail = $fails ? array_find(array_reverse($fails), static fn(\Throwable $fail) => Status::of($fail) === $status) : null;
-        if ($test instanceof Cest && $test->hookFailures) {
-            $fails = [...$fails, ...$test->hookFailures];
-        }
-        $problem = null;
+        $fail = self::decisive($fails, $status);
+        return new Attempt($status, [...$fails, ...$test instanceof Cest ? $test->hookFailures : []], $fail, $time, $assertions, $isStarted);
+    }
+
+    /** @param \Throwable[] $fails */
+    public static function decisive(array $fails, Status $status): ?\Throwable
+    {
+        return array_find(array_reverse($fails), static fn(\Throwable $fail) => Status::of($fail) === $status);
+    }
+
+    /** @return array{Status, \Throwable[], \Throwable|null} */
+    private function finish(TestInterface $test, Attempt $attempt, float $time): array
+    {
+        [$status, $fails, $problem] = [$attempt->status, $attempt->fails, null];
         try {
-            $fail
-                ? $this->fire(Status::of($fail)->event(), new FailEvent($test, $fail, $time))
+            $attempt->fail
+                ? $this->fire(Status::of($attempt->fail)->event(), new FailEvent($test, $attempt->fail, $time))
                 : $this->fire(Events::TEST_SUCCESS, $test, $time);
-            if ($isStarted) {
+            if ($attempt->isStarted) {
                 $this->fire(Events::TEST_AFTER, $test, $time);
             }
             if ($problems = $this->hooks->takeProblems()) {
@@ -95,7 +162,7 @@ final readonly class TestRunner
             $this->dispatcher->hasListeners(Events::TEST_END) && $this->dispatcher->dispatch(new TestEvent($test, $time), Events::TEST_END);
         } catch (\Throwable $problem) { // of a listener: it ends the run, but must not hide what happened to the test
         }
-        return new Outcome($test, $status, $time, max(0, $assertions), $this->suite, $fails, $problem);
+        return [$status, $fails, $problem];
     }
 
     private static function failIfBlocked(Metadata $metadata): void
