@@ -63,7 +63,21 @@ final class ClassFixtures
     }
 
     /** @param class-string $class */
-    private static function call(string $class, string $method, string $attribute): ?\Throwable
+    public static function exist(string $class): bool
+    {
+        foreach (['setUpBeforeClass' => 'BeforeClass', 'tearDownAfterClass' => 'AfterClass'] as $method => $attribute) {
+            if (self::marked($class, $method, $attribute) || new \ReflectionMethod($class, $method)->class !== TestCase::class) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @param class-string $class
+     * @return \ReflectionMethod[]
+     */
+    private static function marked(string $class, string $method, string $attribute): array
     {
         $marked = [];
         foreach (TestCaseMethods::of($class) as $reflection) {
@@ -77,6 +91,13 @@ final class ClassFixtures
                 $marked[] = $reflection;
             }
         }
+        return $marked;
+    }
+
+    /** @param class-string $class */
+    private static function call(string $class, string $method, string $attribute): ?\Throwable
+    {
+        $marked = self::marked($class, $method, $attribute);
         $own = new \ReflectionMethod($class, $method);
         $isSetUp = $attribute === 'BeforeClass';
         // attributes may contain requirements

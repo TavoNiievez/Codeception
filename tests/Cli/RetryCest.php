@@ -35,8 +35,13 @@ final class RetryCest
         $I->assertMatchesRegularExpression('~✔ ATest: Flaky \(\d\.\d\ds, attempt 3\)~', $I->grabOutput());
         $I->seeInOutput('WARNING: Flaky test, passed at attempt 3 of 3 (attempt 1: not yet; attempt 2: not yet) tests/Unit/ATest.php:testFlaky');
         $I->seeInOutput('(attempt 1: Failed asserting that two arrays are identical) tests/Unit/ATest.php:testData#1');
-        $I->assertStringContainsString('tests="6" assertions="4" errors="1" failures="0" skipped="1"', $I->grabProjectFile('out/report.xml'));
-        $I->assertStringNotContainsString('not yet', $I->grabProjectFile('out/report.xml') . $I->grabProjectFile('out/report.html'));
+        $report = $I->grabProjectFile('out/report.xml');
+        $I->assertStringContainsString('tests="6" assertions="4" errors="1" failures="0" skipped="1"', $report);
+        $I->assertSame([4, 2, 1], [substr_count($report, '<flakyFailure type='), substr_count($report, '<rerunFailure type='), substr_count($report, '<error type=')]);
+        $html = $I->grabProjectFile('out/report.html');
+        $I->assertSame([1, 2], [substr_count($html, 'Attempt 2 failed:<pre>not yet.'), substr_count($html, 'failed:<pre>Exception: broken')]);
+        $I->runCodecept('run', '--retry', '3', '--xml', '-o', 'settings: strict_xml: true');
+        $I->assertStringNotContainsString('rerunFailure', $I->grabProjectFile('out/report.xml'));
     }
 
     #[Examples('#[C\Retry(3)]', [], 3)]
@@ -86,9 +91,98 @@ final class RetryCest
 
     public function showsStepsOfEachAttempt(CliTester $I): void
     {
-        $I->writeProjectFile('tests/Unit/FlakyCest.php', '<?php class FlakyCest { private int $n = 0; function steps(Support\UnitTester $I) { $I->assertSame(2, ++$this->n); } }');
+        $I->writeProjectFile('tests/Unit/FlakyCest.php', '<?php class FlakyCest { static int $n = 0; function steps(Support\UnitTester $I) { $I->assertSame(2, ++self::$n); } }');
         $I->runCodecept('run', 'Unit', 'FlakyCest', '--retry', '2', '--steps');
         $I->seeInOutput(" I assert same 2,1\n FAILURE, attempted again: Failed asserting that 1 is identical to 2.\n I assert same 2,2\n PASSED at attempt 2\n");
+    }
+
+    public function reportsStepsOfTheLastAttempt(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Unit/FlakyCest.php', '<?php class FlakyCest { function steps(Support\UnitTester $I) { $I->comment("open page"); $I->assertSame(5, 6); } }');
+        $I->runCodecept('run', 'Unit', 'FlakyCest', '--retry', '2', '--html');
+        $I->seeInOutput(" Step  Assert same 5,6\n Fail  Failed asserting that 6 is identical to 5.\n\nScenario Steps:\n\n 2. \$I->assertSame(5,6) at tests/Unit/FlakyCest.php:1\n 1. // open page\n");
+        $I->assertSame(1, substr_count($I->grabProjectFile('tests/_output/report.html'), 'assert same'));
+        $I->writeProjectFile('tests/Features/flaky.feature', "Feature: Flaky\n  Scenario: fails\n    Given I have 1 apple\n    Then I have to pay 7 in total\n");
+        $I->writeProjectFile('tests/Features.suite.yml', 'gherkin: {contexts: {default: [FlakyContext]}}');
+        $I->writeProjectFile('context.php', '<?php class FlakyContext { private $seen = 0;
+            #[Codeception\Attribute\Given("I have :n apple")] function have($n) { PHPUnit\Framework\Assert::assertSame(1, ++$this->seen, "used before"); }
+            #[Codeception\Attribute\Then("I have to pay :n in total")] function pay($n) { PHPUnit\Framework\Assert::fail("no money"); } }');
+        $I->willAutoload('FlakyContext', 'context.php');
+        $I->runCodecept('run', 'Features', 'flaky.feature', '--retry', '2');
+        $I->seeInOutput('no money');
+        $I->seeInOutput(' 2. ');
+        $I->seeInOutput(' 1. ');
+        $I->dontSeeInOutput(' 3. ');
+    }
+
+    public function startsEachAttemptAnew(CliTester $I): void
+    {
+        $I->writeProjectFile('tests/Support/Page.php', '<?php namespace Support; class Page { public int $visits = 0; }');
+        $I->writeProjectFile('tests/Unit/FreshCest.php', '<?php class FreshCest { private $id; private $mine = 1; private int $late; private $page; static $attempts = 0;
+            function _inject(Support\Page $page) { $this->page = $page; }
+            function creates() { $this->id = 42; }
+            #[Codeception\Attribute\Depends("creates")] function fails(Support\UnitTester $I, Support\Page $page) {
+                $seen = [$this->id, $this->mine, isset($this->late), $this->page->visits, $page->visits];
+                [$this->mine, $this->late] = [2, 1]; $this->page->visits++; self::$attempts++;
+                $I->assertSame([42, 1, false, 0, 0], $seen, "left over"); $I->assertSame(3, self::$attempts, "attempt " . self::$attempts);
+            }
+            #[Codeception\Attribute\Depends("fails")] function follows(Support\UnitTester $I) { $I->assertSame([42, 2], [$this->id, $this->mine]); } }');
+        $I->writeProjectFile('tests/Unit/FreshTest.php', '<?php class FreshTest extends Codeception\Test\Unit { private $page; static $attempts = 0; function _inject(Support\Page $page) { $this->page = $page; }
+            function testIt() { $this->assertSame(1, ++$this->page->visits, "left over"); $this->assertSame(2, ++self::$attempts); } }');
+        $I->runCodecept('run', 'Unit', '--filter', 'Fresh', '--retry', '3');
+        $I->seeSuccess();
+        $I->dontSeeInOutput('left over');
+        $I->seeInOutput('OK (4 tests, 5 assertions)');
+    }
+
+    public function attemptsAgainIfAModuleFailsAfterTheTest(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {modules: {enabled: [\\Helper\\Lost]}}}');
+        $I->writeProjectFile('tests/_support/Helper/Lost.php', '<?php namespace Helper; class Lost extends \Codeception\Module { private $n = 0; function _after(\Codeception\TestInterface $test) { if (++$this->n < 3) { throw new \Exception("session lost"); } } }');
+        $this->writeCest($I, 'function passes() { $this->tally("file"); }');
+        $I->runCodecept('run', '--retry', '3', '--xml', '--html');
+        $I->seeInOutput('OK (1 test, 0 assertions)');
+        $I->seeInOutput('(attempt 1: session lost; attempt 2: session lost)');
+        $I->assertSame('xxx', $I->grabProjectFile('file'));
+        $I->assertSame(1, substr_count($I->grabProjectFile('out/report.html'), '&raquo;'));
+        $I->runCodecept('run', '--retry', '2');
+        $I->seeInOutput('Tests: 1, Assertions: 0, Errors: 1.');
+    }
+
+    public function attemptsOnlyWhatMayPassAgain(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $this->writeCest($I, '#[C\Depends("circle")] function circle() {} #[C\Depends("circle")] function needs() {}');
+        $I->runCodecept('run', '--retry', '3');
+        $I->seeInOutput('Tests: 2, Assertions: 0, Errors: 1, Skipped: 1.');
+        $I->dontSeeInOutput('attempt');
+    }
+
+    #[Examples('C\Retry')]
+    #[Examples('C\Retry(0)')]
+    #[Examples('P\Retry("3")')]
+    #[Examples('C\Repeat')]
+    #[Examples('P\Repeat(2, 0)')]
+    public function rejectsAttributesWithoutNumber(CliTester $I, Example $example): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $this->writeCest($I, "#[$example[0]] function fails() {}");
+        $I->runCodecept('run');
+        $I->seeFailure();
+        $I->seeInOutput('needs a number greater than zero');
+    }
+
+    public function readsTheSettingOfTheSuite(CliTester $I): void
+    {
+        $I->amInAProject("settings: {retry: 2}\nsuites: {First: {path: Unit}, Second: {path: Unit, retry: 3}}");
+        $this->writeCest($I, 'function fails() { $this->tally("file"); throw new Exception("broken"); }');
+        foreach ([['First', 2], ['Second', 3], ['Second', 1, '--retry', '1']] as $expected) {
+            $I->writeProjectFile('file', '');
+            $I->runCodecept('run', $expected[0], ...array_slice($expected, 2));
+            $I->assertSame($expected[1], strlen($I->grabProjectFile('file')));
+        }
+        $I->runCodecept('run', 'First', '-o', 'settings: retry: often');
+        $I->seeInOutput('Retry must be given as the number of attempts, e.g. 3, got often');
     }
 
     public function stopsAttemptsWithTheRun(CliTester $I): void

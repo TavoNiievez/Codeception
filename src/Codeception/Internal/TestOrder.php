@@ -27,15 +27,17 @@ final class TestOrder
     }
 
     /**
-     * @param TestInterface[] $tests
-     * @return list<array<int, TestInterface>> tests that depend on each other, with their positions
+     * @param array<int, TestInterface> $tests
+     * @param (\Closure(TestInterface): ?string)|null $family tests with the same one are connected as well
+     * @return list<array<int, TestInterface>> tests that depend on each other, with their keys
      */
-    public static function connected(array $tests): array
+    public static function connected(array $tests, ?\Closure $family = null): array
     {
-        $tests = array_values($tests);
-        $dependencies = array_map(self::dependenciesOf(...), $tests);
+        // those of other suites don't connect the tests that need them
+        $known = array_fill_keys(array_map(Descriptor::getTestSignature(...), $tests), true);
+        $dependencies = array_map(static fn(TestInterface $test) => array_filter(self::dependenciesOf($test), static fn(string $name) => isset($known[$name])), $tests);
         $needed = array_flip(array_merge(...$dependencies));
-        $leader = array_keys($tests);
+        $leader = array_combine(array_keys($tests), array_keys($tests));
         $find = static function (int $i) use (&$leader): int {
             while ($leader[$i] !== $i) {
                 $i = $leader[$i] = $leader[$leader[$i]];
@@ -45,7 +47,11 @@ final class TestOrder
         $owner = $groups = [];
         foreach ($tests as $i => $test) {
             $signature = Descriptor::getTestSignature($test);
-            foreach (isset($needed[$signature]) ? [$signature, ...$dependencies[$i]] : $dependencies[$i] as $name) {
+            $names = isset($needed[$signature]) ? [$signature, ...$dependencies[$i]] : $dependencies[$i];
+            if ($family && ($name = $family($test)) !== null) {
+                $names[] = "family $name";
+            }
+            foreach ($names as $name) {
                 $leader[$find($i)] = $find($owner[$name] ??= $i);
             }
         }

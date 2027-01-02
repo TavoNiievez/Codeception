@@ -175,7 +175,7 @@ final class ConsoleReport implements EventSubscriberInterface
                 Status::Failure => 'FAIL',
                 default => strtoupper($outcome->status->name),
             };
-            $this->output->line(" $name" . ($outcome->attempts > 1 ? " at attempt $outcome->attempts" : ''), $style);
+            $this->output->line(" $name" . ($outcome->retried ? ' at attempt ' . (count($outcome->retried) + 1) : ''), $style);
             $fail = $outcome->getFail();
             $fail && !$outcome->status->isDefect() && $this->output->line($fail->getMessage());
             $this->output->writeln('');
@@ -184,7 +184,7 @@ final class ConsoleReport implements EventSubscriberInterface
         $soft = $outcome->softFailures();
         $mark = $soft ? ' ' . ($soft > 1 ? "{$soft}x" : '') . '[F]' : '';
         $title = Descriptor::getTestAsString($outcome->test);
-        $end = $mark . ($outcome->attempts > 1 ? sprintf(' (%.2fs, attempt %d)', $outcome->time, $outcome->attempts) : sprintf(' (%.2fs)', $outcome->time));
+        $end = $mark . ($outcome->retried ? sprintf(' (%.2fs, attempt %d)', $outcome->time, count($outcome->retried) + 1) : sprintf(' (%.2fs)', $outcome->time));
         $beginning = '';
         if ($this->isInteractive) {
             // inserts or deletes characters in front of what the test has printed

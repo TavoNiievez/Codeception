@@ -60,6 +60,8 @@ final class SeparateProcessCest
             function testWarns() { trigger_error("is old", E_USER_DEPRECATED); echo "it prints"; $this->assertTrue(true); }
             function testMock() { $mock = $this->createMock(Countable::class); $mock->expects($this->once())->method("count"); }
             }');
+        $I->writeProjectFile('temporary/empty', '');
+        $I->haveVariable('TMPDIR', realpath($I->grabProjectFiles('temporary')[0]));
         $I->runCodecept('run', '-v', '--xml');
         $I->seeFailure();
         $texts = [
@@ -71,7 +73,7 @@ final class SeparateProcessCest
         $I->dontSeeInOutput('Command line code');
         $I->assertStringContainsString('<system-out>it prints</system-out>', $I->grabProjectFile('out/report.xml'));
         $I->assertStringContainsString('type="Custom"', $I->grabProjectFile('out/report.xml'));
-        $I->assertSame([], glob(sys_get_temp_dir() . '/codecept-*'));
+        $I->assertSame([], $I->grabProjectFiles('temporary/codecept-*'));
     }
 
     public function exchangesResultsWithOtherTests(CliTester $I): void
@@ -181,6 +183,37 @@ final class SeparateProcessCest
         $I->runCodecept('run', '--retry', '2');
         $I->seeInOutput('OK (4 tests, 4 assertions)');
         $I->assertSame(['xx', 'xxx'], [$I->grabProjectFile('flaky'), $I->grabProjectFile('repeated')]);
+    }
+
+    public function attemptsOnlyAsOftenAsTheAttributeAllows(CliTester $I): void
+    {
+        $I->amInAProject("settings: {retry: 4}\nsuites: {Unit: {}}");
+        $I->writeTest('ATest', self::SEPARATE . ' #[C\Retry(3)] function testA() { file_put_contents("file", "x", FILE_APPEND); $this->fail("no"); } ' . self::SEPARATE . ' function testB() { file_put_contents("other", "x", FILE_APPEND); $this->fail("no"); }');
+        $I->runCodecept('run');
+        $I->seeInOutput('Tests: 2, Assertions: 0, Failures: 2.');
+        $I->assertSame(['xxx', 'xxxx'], [$I->grabProjectFile('file'), $I->grabProjectFile('other')]);
+    }
+
+    public function reportsFailuresWithEndlessLists(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeProjectFile('tests/Unit/ATest.php', '<?php class Endless extends Exception { public $list; } class ATest extends PHPUnit\Framework\TestCase { ' . self::SEPARATE . ' function testA() { $list = []; $list["self"] = &$list; $e = new Endless("is endless"); $e->list = $list; throw $e; } }');
+        $I->runCodecept('run');
+        $I->seeInOutput('[Endless] is endless');
+    }
+
+    public function worksInAPharWithAnyName(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', self::SEPARATE . ' function testA() { $this->assertStringStartsWith("phar://", (new ReflectionClass(Codeception\Codecept::class))->getFileName()); }');
+        $I->writeProjectFile('build.php', '<?php [, $root, $file] = $argv; $phar = new Phar("$file.phar"); $phar->startBuffering();
+            $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
+            $phar->buildFromIterator(new CallbackFilterIterator($files, fn($f) => preg_match("~^" . preg_quote($root) . "/(src|ext|vendor|app|autoload)\b.*\.(php|tpl)$~", $f->getPathname()) && !str_contains($f->getPathname(), "/Tests/")), $root);
+            $phar->setStub("<?php Phar::mapPhar(); require \"phar://\" . __FILE__ . \"/app.php\"; __HALT_COMPILER();"); $phar->stopBuffering(); rename("$file.phar", $file);');
+        $directory = dirname(realpath($I->grabProjectFiles('codeception.yml')[0]));
+        $run = static fn(string ...$command) => (string) shell_exec('cd ' . escapeshellarg($directory) . ' && ' . implode(' ', array_map(escapeshellarg(...), [PHP_BINARY, ...$command])) . ' 2>&1');
+        $I->assertSame('', $run('-d', 'phar.readonly=0', 'build.php', rtrim(codecept_root_dir(), '/'), "$directory/codecept"));
+        $I->assertStringContainsString('OK (1 test, 1 assertion)', $run('codecept', 'run', '--no-redirect', '--no-colors'));
     }
 
     public function takesDataAlong(CliTester $I): void

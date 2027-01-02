@@ -8,6 +8,7 @@ use Codeception\Example;
 use Codeception\Exception\ConfigurationException;
 use Codeception\Exception\InvalidTestException;
 use Codeception\Internal\Attributes;
+use Codeception\Internal\ObjectState;
 use Codeception\Internal\Status;
 use Codeception\Lib\Parser;
 use Codeception\Util\ReflectionHelper;
@@ -16,6 +17,8 @@ class Cest extends ScenarioTest
 {
     /** @var \Throwable[] */
     public private(set) array $hookFailures = [];
+
+    private ?ObjectState $stateOfInstance = null;
 
     public function __construct(private readonly object $testInstance, private readonly string $testMethod, string $file)
     {
@@ -39,6 +42,13 @@ class Cest extends ScenarioTest
     {
         parent::resetForRetry();
         $this->hookFailures = [];
+        $this->stateOfInstance?->restore();
+    }
+
+    /** All tests of the class share the object, and may depend on what others have left in it. */
+    public function keepForRetry(): void
+    {
+        $this->stateOfInstance = new ObjectState($this->testInstance);
     }
 
     public function test(): void

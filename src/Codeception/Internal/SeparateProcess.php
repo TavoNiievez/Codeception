@@ -32,7 +32,8 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
  */
 final readonly class SeparateProcess
 {
-    private const string CODE = 'require $argv[1]; Codeception\Internal\SeparateProcess::main($argv[2]);';
+    /** A phar without this extension in its name has to be loaded before its files are found. */
+    private const string CODE = '$argv[3] === "" || Phar::loadPhar($argv[3]); require $argv[1]; Codeception\Internal\SeparateProcess::main($argv[2]);';
 
     public function __construct(private array $settings, private Options $options, private EventDispatcher $dispatcher)
     {
@@ -138,7 +139,7 @@ final readonly class SeparateProcess
         $process = null;
         try {
             $autoload = $GLOBALS['_composer_autoload_path'] ?? dirname(__DIR__, 3) . '/autoload.php';
-            $process = proc_open([PHP_BINARY, ...PhpSettings::options(), '-r', self::CODE, '--', $autoload, $file], [STDIN, STDOUT, STDERR], $pipes);
+            $process = proc_open([PHP_BINARY, ...PhpSettings::options(), '-r', self::CODE, '--', $autoload, $file, \Phar::running(false)], [STDIN, STDOUT, STDERR], $pipes);
             $process || throw new TestRuntimeException('Process for the test could not be started');
             // signals are only handled between calls, so this must not block
             while (($status = proc_get_status($process))['running']) {
@@ -164,6 +165,7 @@ final readonly class SeparateProcess
     {
         defined('PHPUNIT_CHILD_PROCESS') || define('PHPUNIT_CHILD_PROCESS', true);
         $instructions = unserialize((string) file_get_contents($file));
+        unlink($file); // contains the configuration, which must not stay if both processes are killed
         $isDone = false;
         $finish = static function (array $result) use ($file, &$isDone): void {
             $isDone = true;
@@ -203,9 +205,9 @@ final readonly class SeparateProcess
         Runner::limitMemory(Configuration::config()['settings']['memory_limit']);
         $instructions['state'] === null || GlobalState::restore($instructions['state']);
 
-        $manager = new SuiteManager(new EventDispatcher(), $instructions['suite'], $instructions['settings'], new Options(seed: $instructions['seed'], noRebuild: true, isSeparateProcess: true));
+        $manager = new SuiteManager(new EventDispatcher(), $instructions['suite'], $instructions['settings'], new Options(seed: $instructions['seed'], noRebuild: true, completesTests: false, isSeparateProcess: true));
         $manager->initialize();
-        $manager->loadTests($instructions['file'], isRun: false);
+        $manager->loadTests($instructions['file']);
         $manager->getSuite()->setTests([self::find($manager->getSuite()->getTests(), $instructions)]);
         TestCaseWrapper::importResults(unserialize($instructions['results']));
         $result = new ResultAggregator();

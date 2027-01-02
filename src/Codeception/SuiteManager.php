@@ -55,7 +55,7 @@ class SuiteManager
 
     private ?GroupManager $groups = null;
 
-    private array $configuredGroups = [];
+    private ?array $configuredGroups = null;
 
     private int $addedTests = 0;
 
@@ -128,8 +128,7 @@ class SuiteManager
         }
     }
 
-    /** @param bool $isRun whether tests are added and repeated as needed to run them, otherwise only those at the path are loaded */
-    public function loadTests(?string $path = null, bool $isRun = true): void
+    public function loadTests(?string $path = null): void
     {
         $this->loadBootstrap();
         $tests = $others = [];
@@ -156,7 +155,7 @@ class SuiteManager
         }
         $tests = [...$this->suite->getTests(), ...$tests];
         if (array_any($tests, static fn(TestInterface $test) => $test->getMetadata()->getDependencies() !== [])) {
-            if ($isRun) {
+            if ($this->options->completesTests) {
                 $isComplete = $path === null || $path === '';
                 $load = fn(string $name) => $isComplete ? [] : $this->read(static fn(Loader $loader) => $loader->loadTestsNamed($name));
                 $added = new Dependencies($others, $load, fn(TestInterface $test) => $this->belongsHere($test, $test->getMetadata()))->missingFor($tests);
@@ -176,7 +175,7 @@ class SuiteManager
         if ($this->isShuffled()) {
             $tests = TestOrder::resolveDependencies(TestOrder::shuffle($tests, $this->options->seed));
         }
-        $this->suite->setTests($isRun && Attributes::$concernRunner ? Repetition::expand($tests) : $tests);
+        $this->suite->setTests($this->options->completesTests && Attributes::$concernRunner ? Repetition::expand($tests) : $tests);
     }
 
     public function countAddedTests(): int
@@ -203,8 +202,9 @@ class SuiteManager
         if ($metadata->getEnv() && !$this->matchesEnvironment($test, $this->settings['current_environment'])) {
             return false;
         }
-        $this->groups ??= new GroupManager($this->configuredGroups = array_replace(Configuration::config()['groups'], $this->settings['groups']));
-        $metadata->setGroups($this->configuredGroups ? $this->groups->groupsForTest($test) : $metadata->getGroups());
+        $this->configuredGroups ??= array_replace(Configuration::config()['groups'], $this->settings['groups']);
+        $this->configuredGroups && $this->groups ??= new GroupManager($this->configuredGroups);
+        $metadata->setGroups($this->groups ? $this->groups->groupsForTest($test) : $metadata->getGroups());
         return !$this->options->skipGroups || !array_intersect($this->options->skipGroups, $metadata->getGroups());
     }
 
@@ -267,14 +267,14 @@ class SuiteManager
             Notification::warning("'report_useless_tests' has no effect, as only PHPUnit counts assertions", '');
         }
         $tests = $this->suite->getTests();
-        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, $reportsUseless, $tests, $this->options->attempts);
+        $services = ['di' => $this->di] + $this->services();
+        $runner = new TestRunner($this->dispatcher, $this->hooks, $this->suite->getName(), $result, $reportsUseless, $tests, $this->options->isSeparateProcess ? null : $this->options->attempts ?? Options::attempts($this->settings['retry']), $services);
         $result->remembersTests() && $result->forget(array_map(Test\Descriptor::getTestSignature(...), $tests));
         $separate = $this->options->isSeparateProcess || !Attributes::$concernRunner ? [] : array_filter($tests, SeparateProcess::isNeededFor(...));
         $process = $separate ? new SeparateProcess($this->settings, $this->options, $this->dispatcher) : null;
         // separate processes set classes up themselves
         $fixtures = new ClassFixtures(array_diff_key($tests, $separate));
         $memory = new Memory();
-        $services = ['di' => $this->di] + $this->services();
         try {
             foreach ($tests as $i => $test) {
                 if ($result->shouldStop()) {

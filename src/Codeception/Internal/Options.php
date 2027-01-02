@@ -47,7 +47,7 @@ final readonly class Options
         public ?Shard $shard = null,
         public int $seed = 0,
         public int $failFast = 0,
-        public int $attempts = 1,
+        public ?int $attempts = null,
         public bool $noRebuild = false,
         public bool $compact = false,
         public bool $steps = false,
@@ -56,6 +56,7 @@ final readonly class Options
         public bool $interactive = true,
         public ?string $bootstrap = null,
         public ?Output $output = null,
+        public bool $completesTests = true,
         public bool $isSeparateProcess = false,
         public array $reports = [],
         private array $input = [],
@@ -77,10 +78,6 @@ final readonly class Options
         if ($shard !== null && (!preg_match('~^(\d+)/(\d+)$~', $shard, $match) || $match[1] < 1 || $match[1] > $match[2])) {
             throw new ConfigurationException("Shard must be given as N/TOTAL, e.g. 1/3, got $shard");
         }
-        $retry = $input->getOption('retry');
-        if ($retry !== null && !preg_match('~^[1-9]\d*$~D', $retry)) {
-            throw new ConfigurationException("Retry must be given as the number of attempts, e.g. 3, got $retry");
-        }
         $times = $input->getOption('shard-times');
         $filter = (string) ($input->getOption('filter') ?? $input->getOption('grep'));
         $failFast = $input->getOption('fail-fast');
@@ -97,7 +94,7 @@ final readonly class Options
             shard: $shard === null ? null : new Shard((int) $match[1], (int) $match[2], $times === null ? null : TestTimes::read($times)),
             seed: (int) ($input->getOption('seed') ?? random_int(1, mt_getrandmax())),
             failFast: $failFast === [] ? 0 : max(0, (int) $failFast ?: 1),
-            attempts: (int) ($retry ?? 1),
+            attempts: $input->getOption('retry') === null ? null : self::attempts($input->getOption('retry')),
             noRebuild: $input->getOption('no-rebuild'),
             compact: $input->getOption('report'),
             steps: $input->getOption('steps') && !$input->getOption('silent'),
@@ -109,6 +106,12 @@ final readonly class Options
             reports: $reports,
             input: $input->getOptions(),
         );
+    }
+
+    public static function attempts(mixed $number): int
+    {
+        return filter_var($number, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+            ?: throw new ConfigurationException('Retry must be given as the number of attempts, e.g. 3, got ' . (is_scalar($number) ? $number : get_debug_type($number)));
     }
 
     public function withFilter(?string $filter): self

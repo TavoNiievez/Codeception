@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Codeception\Internal;
 
+use Codeception\Exception\InvalidTestException;
 use Codeception\Util\Annotation;
 
 final class Attributes
@@ -118,11 +119,16 @@ final class Attributes
             'small', 'medium', 'large' => [$attribute],
             'ignoredeprecations' => [[$values[0] ?? null]],
             'withouterrorhandler', 'runinseparateprocess', 'runtestsinseparateprocesses' => [true],
-            'repeat' => [[$arguments['times'] ?? $arguments[0], $arguments['failureThreshold'] ?? $arguments[1] ?? 1]],
-            'retry' => [[$arguments['maxAttempts'] ?? $arguments[0]]],
+            'repeat' => [[self::number('Repeat', $arguments['times'] ?? $arguments[0] ?? null), self::number('Repeat', $arguments['failureThreshold'] ?? $arguments[1] ?? 1)]],
+            'retry' => [[self::number('Retry', $arguments['maxAttempts'] ?? $arguments[0] ?? null)]],
             'skip', 'incomplete' => [$values[0] ?? ''],
             default => array_merge(...array_map(static fn(mixed $value) => is_array($value) ? array_values($value) : [$value], $values)),
         };
+    }
+
+    private static function number(string $attribute, mixed $value): int
+    {
+        return is_int($value) && $value > 0 ? $value : throw new InvalidTestException("#[$attribute] needs a number greater than zero");
     }
 
     public static function fromComment(string $comment): array

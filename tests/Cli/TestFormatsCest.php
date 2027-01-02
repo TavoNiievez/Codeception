@@ -433,7 +433,7 @@ final class TestFormatsCest
 
     #[Examples(['ATest:testB'], '[up][b][down]')]
     #[Examples(['--filter', 'testB'], '[up][b][down]')]
-    #[Examples(['--shard', '2/2'], '[up][b][c1][down]')]
+    #[Examples(['--shard', '2/2'], '[up][c0][c1][down]')]
     #[Examples(['ATest:testC#1'], '[up][c1][down]')]
     public function setsClassesUpForAnyOfTheirTests(CliTester $I, Example $example): void
     {

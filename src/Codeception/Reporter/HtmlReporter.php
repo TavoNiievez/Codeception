@@ -82,6 +82,9 @@ class HtmlReporter implements EventSubscriberInterface
 
     private int $count = 0;
 
+    /** @var \WeakMap<TestInterface, \Throwable[]> failures of earlier attempts */
+    private \WeakMap $retried;
+
     /** @var \Throwable[] */
     private array $fails = [];
 
@@ -89,12 +92,14 @@ class HtmlReporter implements EventSubscriberInterface
     public function __construct(private readonly array $options, private readonly Output $output)
     {
         $this->start = hrtime(true);
+        $this->retried = new \WeakMap();
     }
 
     public static function getSubscribedEvents(): array
     {
         return [
             Events::SUITE_BEFORE => 'beforeSuite',
+            Events::TEST_RETRY => 'testRetry',
             Events::TEST_SUCCESS => 'testSuccess',
             Events::TEST_FAIL => 'testFailure',
             Events::TEST_ERROR => 'testError',
@@ -107,6 +112,16 @@ class HtmlReporter implements EventSubscriberInterface
     public function beforeSuite(SuiteEvent $event): void
     {
         $this->rows[] = '<tr><td><h3>' . htmlspecialchars(ucfirst($event->getSuite()->getName())) . " Tests</h3></td></tr>\n";
+    }
+
+    public function testRetry(FailEvent $event): void
+    {
+        if ($event->getTest() === $this->test) { // it had passed before a module failed
+            array_pop($this->rows);
+            $this->count--;
+            $this->test = null;
+        }
+        $this->retried[$event->getTest()] = [...$this->retried[$event->getTest()] ?? [], $event->getFail()];
     }
 
     public function testSuccess(TestEvent $event): void
@@ -155,6 +170,9 @@ class HtmlReporter implements EventSubscriberInterface
         }
         $kind = self::KINDS[$status->value][0];
         $details = self::renderSteps($test instanceof ScenarioDriven ? $test->getScenario()->getSteps() : []);
+        foreach ($this->retried[$test] ?? [] as $i => $fail) {
+            $details .= '<div>Attempt ' . ($i + 1) . ' failed:<pre>' . htmlspecialchars(trim(ConsoleReport::describe($fail))) . "</pre></div>\n";
+        }
         foreach ($this->fails as $fail) {
             $details .= '<pre>' . htmlspecialchars(trim(ConsoleReport::describe($fail))) . "</pre>\n";
         }

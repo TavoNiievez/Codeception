@@ -46,6 +46,7 @@ class Configuration
     /** @var array<string, mixed> */
     public static array $defaultSuiteSettings = [
         'actor' => null,
+        'retry' => 1,
         'path' => null,
         'bootstrap' => false,
         'shuffle' => false,

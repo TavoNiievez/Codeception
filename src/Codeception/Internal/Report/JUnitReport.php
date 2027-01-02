@@ -38,6 +38,8 @@ final class JUnitReport
             'assertions' => $outcome->assertions,
             'time' => $outcome->time,
             'fails' => array_map(static fn(\Throwable $fail) => self::describe($outcome, $fail), $outcome->fails),
+            // the names of Surefire, which Jenkins and others know
+            'retried' => $this->strict ? [] : array_map(static fn(\Throwable $fail) => [$outcome->status->isDefect() ? 'rerunFailure' : 'flakyFailure', $fail::class, ConsoleReport::describe($fail)], $outcome->retried),
             'output' => $test instanceof TestCaseWrapper ? $test->getOutput() : '',
         ];
     }
@@ -99,7 +101,7 @@ final class JUnitReport
     {
         $xml->startElement('testcase');
         self::writeAttributes($xml, $case['attributes']);
-        foreach ($case['fails'] as [$name, $type, $text]) {
+        foreach ([...$case['fails'], ...$case['retried']] as [$name, $type, $text]) {
             $xml->startElement($name);
             $type === '' || $xml->writeAttribute('type', $type);
             $xml->text(self::printable($text));

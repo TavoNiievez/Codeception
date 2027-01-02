@@ -88,11 +88,59 @@ final class SelectionCest
         $report = preg_replace('~(name="testA with data set \#1"[^>]*|feature="shows \| &quot;y&quot;"[^>]*) time="0.1"~', '$1 time="5"', $report, -1, $changed);
         $I->assertSame(2, $changed);
         $I->writeProjectFile('reports/a.xml', $report);
-        foreach (['1/3' => ['Shows | "y"'], '2/3' => ['A | #1'], '3/3' => ['A | #0', 'B', 'C', 'Shows | "x"', 'Is new']] as $shard => $tests) {
+        foreach (['1/3' => ['Shows | "x"', 'Shows | "y"'], '2/3' => ['A | #1'], '3/3' => ['A | #0', 'B', 'C', 'Is new']] as $shard => $tests) {
             $I->runCodecept('run', '--shard', $shard, '--shard-times', 'reports/*.xml');
             $I->seeInOutput("[Shard $shard, balanced by the times of 6 tests]");
             array_map(static fn(string $test) => $I->seeInOutput(": $test ("), $tests);
             $I->seeInOutput('OK (' . count($tests) . ' test');
+        }
+    }
+
+    public function takesUnknownTestsForAverageOnes(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Known: {}, New: {}}');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS . ' function testB() ' . Codecept::PASS, 'Known');
+        $I->writeTest('BTest', '#[PHPUnit\Framework\Attributes\DataProvider("numbers")] function testC($n) ' . Codecept::PASS . ' static function numbers() { return array_map(fn($n) => [$n], range(1, 20)); }', 'New');
+        $I->runCodecept('run', 'Known', '--xml', 'known.xml');
+        foreach (['1/2', '2/2'] as $shard) {
+            $I->runCodecept('run', '--shard', $shard, '--shard-times', 'out/known.xml');
+            $I->seeInOutput('balanced by the times of 2 tests');
+            $I->assertMatchesRegularExpression('~OK \((9|1[0-3]) tests~', $I->grabOutput());
+        }
+    }
+
+    public function keepsClassesWithFixturesTogether(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        foreach (['static function setUpBeforeClass(): void', '#[PHPUnit\Framework\Attributes\BeforeClass] static function up(): void', '/** @beforeClass */ static function up(): void'] as $i => $fixture) {
+            $I->writeTest("F{$i}Test", "$fixture { file_put_contents('log', '$i', FILE_APPEND); } function testA() " . Codecept::PASS . ' function testB() ' . Codecept::PASS . ' function testC() ' . Codecept::PASS);
+        }
+        $I->writeProjectFile('tests/Unit/OrderCest.php', '<?php class OrderCest { private $id; function first() { $this->id = 1; } function second() { PHPUnit\Framework\Assert::assertSame(1, $this->id); } }');
+        foreach (['1/3', '2/3', '3/3'] as $shard) {
+            $I->runCodecept('run', '--shard', $shard);
+            $I->seeSuccess();
+            $I->assertMatchesRegularExpression('~OK \([35] tests~', $I->grabOutput());
+        }
+        $log = str_split($I->grabProjectFile('log'));
+        sort($log);
+        $I->assertSame(['0', '1', '2'], $log);
+    }
+
+    public function followsDependenciesAcrossSuites(CliTester $I): void
+    {
+        $I->amInAProject('suites: {First: {}, Second: {}}');
+        $I->writeTest('ATest', 'function testA() ' . Codecept::PASS . ' function testB() ' . Codecept::PASS, 'First');
+        $I->writeTest('CTest', '#[C\Depends("ATest:testB")] function testC() ' . Codecept::PASS . ' #[C\Depends("ATest:testB")] function testD() ' . Codecept::PASS . ' #[C\Depends("ATest:testA")] function testE() ' . Codecept::PASS, 'Second');
+        foreach (['1/2' => ['A', 'E'], '2/2' => ['B', 'C', 'D']] as $shard => $tests) {
+            $I->runCodecept('run', '--shard', $shard);
+            $I->seeInOutput('OK (' . count($tests) . ' tests');
+            array_map(static fn(string $test) => $I->seeInOutput("Test: $test ("), $tests);
+        }
+        $I->writeTest('DTest', '#[C\Depends(["ATest:testA", "ATest:testB"])] function testBoth() ' . Codecept::PASS, 'Second');
+        foreach (['1/2', '2/2'] as $shard) {
+            $I->runCodecept('run', '--shard', $shard);
+            $I->seeFailure();
+            $I->seeInOutput("tests/Second/DTest.php:testBoth can't run in any shard, as the tests of earlier suites it needs, such as ATest:testB, are in different ones");
         }
     }
 
@@ -142,6 +190,7 @@ final class SelectionCest
             $I->runCodecept('run', 'Unit', "ATest:$test", '-x', 'slow', '--env', 'one', '-v');
             $I->dontSeeInOutput('[Dependencies]');
             $I->seeInOutput("This test depends on $needed to pass");
+            $I->seeInOutput("WARNING: Skipped, as $needed was not run, on which it depends: tests/Unit/ATest.php:$test");
         }
     }
 

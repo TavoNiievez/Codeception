@@ -138,6 +138,11 @@ abstract class Test implements TestInterface, Descriptive, Reported, KnownToPhpU
         ];
     }
 
+    /** Called before the first attempt, if there may be another one. */
+    public function keepForRetry(): void
+    {
+    }
+
     /** Called before the test is attempted again. Formats whose tests keep more state have to override it. */
     public function resetForRetry(): void
     {

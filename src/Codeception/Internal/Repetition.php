@@ -33,7 +33,7 @@ final readonly class Repetition
             $failed = new \ArrayObject();
             for ($number = 1; $number <= $times; $number++) {
                 $expanded[] = $copy = $number === $times ? $test : clone $test;
-                $copy->getMetadata()->repetition = new self($number, $times, max(1, $threshold), $failed);
+                $copy->getMetadata()->repetition = new self($number, $times, $threshold, $failed);
             }
         }
         return $expanded;
@@ -41,12 +41,12 @@ final readonly class Repetition
 
     public static function timesOf(TestInterface $test): int
     {
-        return max(1, (int) (self::valueOf($test, 'repeat')[0] ?? 1));
+        return self::valueOf($test, 'repeat')[0] ?? 1;
     }
 
     public static function attemptsOf(TestInterface $test, int $default): int
     {
-        return $test->getMetadata()->repetition ? 1 : max(1, (int) (self::valueOf($test, 'retry')[0] ?? $default));
+        return $test->getMetadata()->repetition ? 1 : self::valueOf($test, 'retry')[0] ?? $default;
     }
 
     /** Annotations of the same name, whose values are texts, belong to other tools. */

@@ -8,7 +8,10 @@ use Codeception\TestInterface;
 
 final readonly class Outcome
 {
-    /** @param \Throwable[] $fails */
+    /**
+     * @param \Throwable[] $fails
+     * @param \Throwable[] $retried failures of the attempts before this one
+     */
     public function __construct(
         public TestInterface $test,
         public Status $status,
@@ -17,13 +20,30 @@ final readonly class Outcome
         public string $suite,
         public array $fails = [],
         public ?\Throwable $problemOfListener = null,
-        public int $attempts = 1,
+        public bool $isRetried = false,
+        public array $retried = [],
     ) {
+    }
+
+    private function with(mixed ...$values): self
+    {
+        return new self(...$values + get_object_vars($this));
     }
 
     public function withError(\Throwable $error): self
     {
-        return new self($this->test, Status::Error, $this->time, $this->assertions, $this->suite, [...$this->fails, $error], $this->problemOfListener, $this->attempts);
+        return $this->with(status: Status::Error, fails: [...$this->fails, $error]);
+    }
+
+    public function withProblemOfListener(\Throwable $problem): self
+    {
+        return $this->with(problemOfListener: $problem);
+    }
+
+    /** @param \Throwable[] $retried */
+    public function after(array $retried, float $time): self
+    {
+        return $this->with(retried: $retried, time: $time);
     }
 
     public function statusOf(\Throwable $fail): Status

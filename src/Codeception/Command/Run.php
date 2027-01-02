@@ -161,7 +161,6 @@ class Run extends Command
         'no-rebuild' => 'no-rebuild',
         'shard' => 'shard',
         'shard-times' => 'shard-times',
-        'retry' => 'retry',
         'no-artifacts' => 'no-artifacts',
     ];
 

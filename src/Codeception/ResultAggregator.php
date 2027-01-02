@@ -98,6 +98,11 @@ class ResultAggregator
         $this->passed = array_diff_key($this->passed, array_flip($signatures));
     }
 
+    public function knows(string $signature): bool
+    {
+        return isset($this->passed[$signature]);
+    }
+
     public function hasPassed(string $signature): bool
     {
         return $this->passed[$signature] ?? false;

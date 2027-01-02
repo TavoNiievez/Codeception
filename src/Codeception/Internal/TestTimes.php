@@ -13,12 +13,15 @@ use Codeception\TestInterface;
 /** How long tests have taken, according to JUnit reports. */
 final readonly class TestTimes
 {
+    private int $average;
+
     /**
      * @param array<string, int> $tests microseconds by class, name and example
      * @param array<string, int> $methods microseconds by class and name
      */
     private function __construct(private array $tests, private array $methods)
     {
+        $this->average = $tests ? max(1, (int) round(array_sum($tests) / count($tests))) : 1;
     }
 
     public static function read(string $pattern): self
@@ -55,16 +58,13 @@ final readonly class TestTimes
     }
 
     /**
-     * @param TestInterface[] $tests
+     * @param array<int, TestInterface> $tests
      * @return array<int, int> microseconds
      */
     public function estimate(array $tests): array
     {
-        $times = array_map($this->timeOf(...), array_values($tests));
-        $known = array_filter($times, is_int(...));
-        // a test that isn't known yet is taken for an average one
-        $average = $known ? max(1, intdiv(array_sum($known), count($known))) : 1;
-        return array_map(static fn(?int $time, TestInterface $test) => ($time ?? $average) * Repetition::timesOf($test), $times, array_values($tests));
+        // a test that isn't known yet is taken for an average one of all suites
+        return array_map(fn(TestInterface $test) => ($this->timeOf($test) ?? $this->average) * Repetition::timesOf($test), $tests);
     }
 
     private function timeOf(TestInterface $test): ?int
