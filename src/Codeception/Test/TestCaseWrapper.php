@@ -6,6 +6,7 @@ namespace Codeception\Test;
 
 use Codeception\Internal\Attributes;
 use Codeception\Internal\PhpUnit;
+use Codeception\Internal\PhpUnitProperty;
 use Codeception\Scenario;
 use Codeception\Subscriber\ErrorHandler;
 use Codeception\Test\Interfaces\ScenarioDriven;
@@ -34,6 +35,8 @@ class TestCaseWrapper extends Test
     private ?Scenario $scenario = null;
 
     private ?string $signature = null;
+
+    public bool $backupsGlobals = false;
 
     /** @param array<string, list<mixed>>|null $params */
     public function __construct(TestCase $testCase, ?array $params = null)
@@ -154,8 +157,12 @@ class TestCaseWrapper extends Test
 
     public function prepare(): void
     {
+        $this->inject($this->getTestCase());
+    }
+
+    private function inject(TestCase $case): void
+    {
         $metadata = $this->getMetadata();
-        $case = $this->getTestCase();
         $case instanceof Unit && $metadata->getDi()->set($case->getScenario());
         foreach ($metadata->getParam('prepare') ?? [] as $method) {
             $metadata->getDi()->injectDependencies($case, $method);
@@ -165,11 +172,32 @@ class TestCaseWrapper extends Test
     public function test(): void
     {
         $case = $this->getTestCase();
+        if (method_exists($this->class, $this->method) && PhpUnitProperty::isOne(new \ReflectionMethod($this->class, $this->method))) {
+            $this->checkProperty($case);
+            return;
+        }
         $dependencies = $this->getMetadata()->getDependencies();
         $dependencies && $case->setDependencyInput($this->resultsOf($dependencies));
         $this->configureBackups($case);
         ErrorHandler::run($this->getMetadata()->getParam(), static fn() => PhpUnit::run($case));
         self::$results[$this->getSignature()] = $case->result();
+    }
+
+    private function checkProperty(TestCase $case): void
+    {
+        $create = function (): TestCase {
+            $example = $this->createTestCase();
+            $this->inject($example);
+            $this->configureBackups($example);
+            return $example;
+        };
+        $finish = function (TestCase $example, int $assertions): void {
+            $this->testCase = $example;
+            PhpUnit::resetAssertions();
+            $this->addToAssertionCount($assertions - $example->numberOfAssertionsPerformed());
+        };
+        ErrorHandler::run($this->getMetadata()->getParam(), fn() => PhpUnitProperty::check($case, Descriptor::getTestSignature($this), $create, $finish));
+        self::$results[$this->getSignature()] = null;
     }
 
     /**
@@ -195,6 +223,7 @@ class TestCaseWrapper extends Test
 
     private function configureBackups(TestCase $case): void
     {
+        $this->backupsGlobals && $case->setBackupGlobals(true);
         $params = $this->getMetadata()->getParam();
         foreach (['backupglobals' => 'setBackupGlobals', 'backupstaticproperties' => 'setBackupStaticProperties'] as $name => $setter) {
             // annotations of these names, whose values are texts, have no effect since PHPUnit 12

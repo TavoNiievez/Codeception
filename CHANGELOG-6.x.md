@@ -1,3 +1,21 @@
+#### 6.0.0-RC4
+
+**PHPUnit 14 instead of 12:**
+
+* PHPUnit 14 is supported, which needs PHP 8.5. PHP 8.4 and frameworks that don't accept it yet get PHPUnit 13.4.7 or later, as before
+* PHPUnit 12 and php-code-coverage 12 are no longer supported. Codeception 5.4 supports PHPUnit 13 as well, so update PHPUnit before Codeception
+* Until `codeception/stub` and `codeception/lib-asserts` accept PHPUnit 14, it needs an alias in `composer.json` of the project: `"phpunit/phpunit": "14.0.x-dev as 13.99.0"`, and `"minimum-stability": "dev"` with `"prefer-stable": true` until it is released
+* Remote code coverage (`remote: true`) doesn't work until c3 supports php-code-coverage 14, as PHPUnit 12 was the last version with the one before it. Coverage of a server without this option works
+
+**New with PHPUnit 14:**
+
+* Test cases may contain properties, which are tests with `#[Property]` whose arguments PHPUnit generates. `_before()`, `_after()` and the actor belong to each example, `_before()` and `_after()` of modules to the whole property. If it fails, the report tells the simplest arguments that make it fail. Data sets, such as those of `#[TestWith]`, are checked as further examples of the same test
+* `--seed` generates the same examples of properties again. The report of a property that fails tells the seed
+* Test cases inherit `#[Group]`, `#[Ticket]`, `#[Small]`, `#[Medium]` and `#[Large]` of PHPUnit from their parent classes, so `-g` and `-x` may select more tests than with PHPUnit 13
+* Tests that are marked as skipped or incomplete in `tearDown()`, `_after()` or `tearDownAfterClass()` are errors
+* Subscribers of PHPUnit that a bootstrap file registers are notified of the events of test cases, not only of their end
+* Stubs of `codeception/stub` with methods of their own count as an assertion each, until the package supports PHPUnit 14
+
 #### 6.0.0-RC3
 
 **Independent of PHPUnit:**
@@ -63,7 +81,7 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 
 **How to upgrade:**
 
-1. Stay on Codeception 5.4 and update everything else first: PHP 8.4, PHPUnit 12.5 and Symfony 7.4. Version 5.4 supports all of them, so what fails now has nothing to do with version 6. Most changes in tests come from PHPUnit: version 12 has no `withConsecutive()`, `getMockForAbstractClass()` and `setMethods()` any more, and ignores annotations such as `@before`, `@after` and `@requires` without a word. Use the attributes instead
+1. Stay on Codeception 5.4 and update everything else first: PHP 8.4, PHPUnit 13 and Symfony 7.4. Version 5.4 supports all of them, so what fails now has nothing to do with version 6. Most changes in tests come from PHPUnit: version 12 has no `withConsecutive()`, `getMockForAbstractClass()` and `setMethods()` any more, and ignores annotations such as `@before`, `@after` and `@requires` without a word. Use the attributes instead
 2. Then require Codeception 6, and `behat/gherkin` if the project has `.feature` files. The first run builds the classes of the actors again
 3. Look through this list if you have extensions or reporters of your own, code coverage, shards, test cases that extend `PHPUnit\Framework\TestCase` with `#[BeforeClass]`, or scripts that read `_output/failed` or names of tests
 4. If a base class prepares something in `setUp()` that `_before()` of its subclasses needs, rename this method to `_setUp()` and call `parent::_setUp()` in it. `_before()` runs before `setUp()` now, and nothing tells that the order has changed. `_setUp()` keeps the order of version 5, and works with both versions
@@ -72,7 +90,7 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 **Requirements:**
 
 * PHP 8.4 or later
-* PHPUnit 12.5 or 13.4.7 and later
+* PHPUnit 13.4.7 or later
 * Symfony components 7.4 or 8.1 and later. The module for Lumen doesn't support them
 * Modules whose releases only accept Codeception 5 need an alias in `composer.json` of the project: `"codeception/codeception": "6.0.0-RC1 as 5.4.0"`. Raise the version with each release
 * Packages that extend the core itself need a release for version 6, among them wp-browser, Magento's MFTF and Spryker's Testify
@@ -114,7 +132,7 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 * Coverage leaves out `src/A.php` for the pattern `src/*/*.php`, knows no wildcard except for `*`, and covers hidden files. `#[CoversClass]` with a class that doesn't exist causes a warning, and `strict_covers_annotation` has an effect, except for medium and large tests
 * The static analysis of covered files is cached in the directory for temporary files
 * Data of c3 is removed before each suite, so parallel runs need a server each
-* Remote code coverage (`remote: true`) needs PHPUnit 12.5 until c3 supports php-code-coverage 14
+* Remote code coverage (`remote: true`) doesn't work until c3 supports php-code-coverage 14
 * Test cases in JUnit reports have the attribute `classname`, like those of PHPUnit. Jenkins and GitLab identify tests by it, so their history starts anew once
 * The HTML report shows all reports that modules attach to a test, as links to files or as text, not only `html` and `png`
 * JUnit reports leave out suites without tests, and contain each failure of a test with conditional assertions

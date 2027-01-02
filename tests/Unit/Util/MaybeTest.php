@@ -51,7 +51,7 @@ final class MaybeTest extends UnitTestCase
         Fixtures::cleanup('b');
         self::assertSame([true, false], [Fixtures::exists('a'), Fixtures::exists('b')]);
         Fixtures::cleanup();
-        $this->expectExceptionMessage('a not found in fixtures');
+        $this->expectExceptionMessageIsOrContains('a not found in fixtures');
         Fixtures::get('a');
     }
 
@@ -69,7 +69,7 @@ final class MaybeTest extends UnitTestCase
         $context = new \ArrayObject();
         ActionSequence::build()->append('a')->append('b')->run($context);
         self::assertSame(['a', 'b'], $context->getArrayCopy());
-        $this->expectExceptionMessage('at seek 9');
+        $this->expectExceptionMessageIsOrContains('at seek 9');
         ActionSequence::build()->seek(9)->run(new \ArrayIterator([]));
     }
 

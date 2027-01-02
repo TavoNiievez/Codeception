@@ -49,7 +49,7 @@ final class DataProviderTest extends UnitTestCase
     public function testExplainsMistakes(string $method, string $message): void
     {
         $this->expectException(InvalidTestException::class);
-        $this->expectExceptionMessage($message);
+        $this->expectExceptionMessageIsOrContains($message);
         self::read($method);
     }
 

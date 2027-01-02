@@ -165,7 +165,7 @@ final class StepTest extends UnitTestCase
     {
         self::assertSame('OK pressed', $this->perform(new Action('press', ['OK'])));
         self::assertNull(new Action('press')->run());
-        $this->expectExceptionMessage("Action 'fly' can't be called");
+        $this->expectExceptionMessageIsOrContains("Action 'fly' can't be called");
         $this->perform(new Action('fly'));
     }
 

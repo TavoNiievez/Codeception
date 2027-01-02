@@ -35,7 +35,7 @@ final class ModuleTest extends UnitTestCase
     public function testNeedsRequiredFields(): void
     {
         $this->expectException(ModuleConfigException::class);
-        $this->expectExceptionMessage('Options: url are required');
+        $this->expectExceptionMessageIsOrContains('Options: url are required');
         new UrlModule(self::container(), []);
     }
 

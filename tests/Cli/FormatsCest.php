@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Cli;
 
+use Codeception\Internal\PhpUnit;
 use PHPUnit\Framework\SkippedWithMessageException;
 use Tests\Support\CliTester;
+use Tests\Support\Helper\Codecept;
 
 final class FormatsCest
 {
@@ -91,7 +93,7 @@ final class FormatsCest
                 function testMock() { $m = $this->createMock(Countable::class); $m->expects($this->once())->method('count')->willReturn(5); $this->assertSame(5, $m->count()); }
                 function testMissingCall() { $this->createMock(Countable::class)->expects($this->once())->method('count'); }
                 function testPrints() { $this->expectOutputString('text'); echo 'text'; }
-                function testException() { $this->expectException(LogicException::class); $this->expectExceptionMessage('no'); throw new LogicException('no'); }
+                function testException() { $this->expectException(LogicException::class); $this->expectExceptionMessageIsOrContains('no'); throw new LogicException('no'); }
             }
             PHP);
         $I->runCodecept('run', 'Unit', '--filter', 'PlainTest|OtherTest');
@@ -201,10 +203,83 @@ modules: {enabled: [\Support\Helper\Chat]}');
 
     public function readsProvidersThatAreClosures(CliTester $I): void
     {
-        (PHP_VERSION_ID >= 80500 && class_exists(\PHPUnit\Framework\Attributes\DataProviderClosure::class)) || throw new SkippedWithMessageException('Needs PHP 8.5 and PHPUnit 13');
+        PHP_VERSION_ID >= 80500 || throw new SkippedWithMessageException('Needs PHP 8.5');
         $I->amInAProject('suites: {Unit: {}}');
         $I->writeTest('ATest', '#[PHPUnit\Framework\Attributes\DataProviderClosure(static function () { return [[1], "two" => [2]]; })] function testA($x) { $this->assertGreaterThan(0, $x); }');
         $I->runCodecept('run');
         $I->seeInOutput('OK (2 tests, 2 assertions)');
+    }
+
+    public function checksProperties(CliTester $I): void
+    {
+        self::needsPhpUnit14();
+        $I->amInAProject('suites: {Unit: {actor: UnitTester, modules: {enabled: [Asserts]}}}');
+        $I->writeProjectFile('tests/Unit/SumTest.php', <<<'PHP'
+            <?php
+            use PHPUnit\Framework\Attributes\{DoesNotPerformAssertions, Property, RequiresPhp, TestWith};
+            class SumTest extends Codeception\Test\Unit
+            {
+                protected UnitTester $tester;
+                private int $times = 0;
+                protected function _before() { $this->times++; }
+                #[Property] function isCommutative(int $a, int $b): void { $this->tester->assertSame($a + $b, $b + $a); $this->assertSame(1, $this->times); }
+                #[Property(30)] function testFails(int $a): void { $this->tester->comment("with $a"); $this->assertSame(['it' => min($a, 50)], ['it' => $a]); }
+                #[Property] function testErrors(int $a): void { $a > 10 ? throw new LogicException('too big') : $this->assertTrue(true); }
+                #[Property] function testWarns(int $a): void { $this->assertTrue(true); if ($a > 20) echo $undefined; }
+                #[Property, TestWith([3]), TestWith([7])] function testWithData(int $a): void { $this->assertNotSame(7, $a); }
+                #[Property] function testRejects(int $a): void { $this->assume(false); }
+                #[Property] function testSkips(int $a): void { $this->markTestSkipped('later'); }
+                #[Property] function testIncomplete(int $a): void { $this->markTestIncomplete('todo'); }
+                #[Property, RequiresPhp('< 8')] function testUnmet(int $a): void {}
+                #[Property] function testInvalid(Countable $a): void {}
+                #[Property, DoesNotPerformAssertions] function testIdle(int $a): void {}
+                function testPlain() { $this->assertSame(1, $this->times); }
+            }
+            PHP);
+        $I->runCodecept('run', 'Unit', 'SumTest:isCommutative');
+        $I->seeInOutput('✔ SumTest: Is commutative');
+        $I->seeInOutput('OK (1 test, 200 assertions)');
+        $I->runCodecept('run', '--seed', '5');
+        $first = $I->grabOutput();
+        $I->seeInOutput("Failed asserting that two arrays are identical.\n\nProperty falsified after ");
+        $I->seeInOutput("    \$a = 51;\n\nThe option --seed 5 generates the same examples again");
+        $I->seeInOutput("-    'it' => 50,\n+    'it' => 51,");
+        $I->seeInOutput(' 1. // with 51');
+        $I->seeInOutput("[LogicException] too big\n\nProperty falsified after ");
+        $I->seeInOutput('[Codeception\Exception\Warning] Undefined variable $undefined');
+        $I->seeInOutput("Property falsified by explicit example #1:\n\n    \$a = 7;\n#1  tests/Unit/SumTest.php:12");
+        $I->seeInOutput('[Codeception\Exception\InvalidTestException] Property SumTest::testInvalid cannot be checked');
+        $I->seeInOutput('WARNING: This property was checked for only 0 of 100 examples');
+        $I->seeInOutput('Tests: 12, ');
+        $I->seeInOutput('Errors: 3, Failures: 2, Skipped: 2, Incomplete: 1.');
+        $I->runCodecept('run', '--seed', '5');
+        $withoutTime = static fn(string $output): ?string => preg_replace('~\d+:\d+\.\d+|\d+\.\d+(?= MB|s\))~', '', $output);
+        $I->assertSame($withoutTime($first), $withoutTime($I->grabOutput()));
+    }
+
+    public function inheritsGroupsOfPhpunit(CliTester $I): void
+    {
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeProjectFile('tests/Unit/ATest.php', '<?php use PHPUnit\Framework\Attributes as P; #[P\Group("all"), P\Ticket("T-1"), P\Large] abstract class Base extends PHPUnit\Framework\TestCase {} #[P\Group("some")] abstract class Middle extends Base {} #[P\Small] class ATest extends Middle { #[P\Group("one")] function testA() ' . Codecept::PASS . ' }');
+        $isInherited = PhpUnit::isAtLeast(14);
+        foreach (['one' => true, 'small' => true, 'some' => $isInherited, 'all' => $isInherited, 'T-1' => $isInherited, 'large' => false] as $group => $isMember) {
+            $I->runCodecept('run', '-g', $group);
+            $isMember ? $I->seeInOutput('OK (1 test, 1 assertion)') : $I->seeInOutput('No tests executed!');
+        }
+    }
+
+    public function failsTestsThatAreSkippedWhenTheyAreTornDown(CliTester $I): void
+    {
+        self::needsPhpUnit14();
+        $I->amInAProject('suites: {Unit: {}}');
+        $I->writeTest('ATest', 'protected function tearDown(): void { $this->markTestSkipped("late"); } function testA() ' . Codecept::PASS);
+        $I->writeTest('BTest', 'static function tearDownAfterClass(): void { self::markTestIncomplete("late"); } function testB() ' . Codecept::PASS);
+        $I->runCodecept('run');
+        $I->seeInOutput('Tests: 2, Assertions: 2, Errors: 2.');
+    }
+
+    private static function needsPhpUnit14(): void
+    {
+        PhpUnit::isAtLeast(14) || throw new SkippedWithMessageException('Needs PHPUnit 14');
     }
 }

@@ -40,7 +40,7 @@ final class ReflectionHelperTest extends UnitTestCase
 
     public function testMethodsNeedAnObjectOrAClass(): void
     {
-        $this->expectExceptionMessage("shout() can't be called without an object or a class");
+        $this->expectExceptionMessageIsOrContains("shout() can't be called without an object or a class");
         ReflectionHelper::invokePrivateMethod(null, 'shout');
     }
 

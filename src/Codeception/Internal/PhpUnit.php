@@ -51,18 +51,30 @@ final class PhpUnit
         return self::isInstalled() ? Version::id() : '';
     }
 
+    public static function isAtLeast(int $version): bool
+    {
+        return self::isInstalled() && Version::majorVersionNumber() >= $version;
+    }
+
+    public static function loadRemovedClass(string $class): void
+    {
+        $class === 'PHPUnit\Framework\MockObject\Rule\AnyInvokedCount' && self::isInstalled() && class_alias(AnyInvokedCount::class, $class);
+    }
+
     public static function withInstallHint(string $message): string
     {
         return !self::isInstalled() && preg_match('~"PHPUnit\\\\~', $message) ? "$message\nInstall phpunit/phpunit, which this code needs" : $message;
     }
 
     /** Assertions and test cases of PHPUnit rely on its configuration. */
-    public static function prepare(): void
+    public static function prepare(?int $seed = null): void
     {
         if (!self::isInstalled() || self::isConfigured()) {
             return;
         }
-        new Builder()->build(['--no-configuration']);
+        // PHPUnit 14 derives the examples of properties from its seed, which has to be positive
+        $seeding = $seed > 0 && self::isAtLeast(14) ? ["--random-seed=$seed", '--do-not-reseed-random-number-generators'] : [];
+        new Builder()->build(['--no-configuration', '--do-not-report-useless-tests', ...$seeding]);
         DeprecationCollector::init();
         self::$emitter = Facade::emitter();
         // a sealed facade rejects the subscribers of bootstrap files, but unsealed events pile up
@@ -90,11 +102,10 @@ final class PhpUnit
 
     public static function run(TestCase $case): void
     {
-        static $run = null;
-        // renamed in PHPUnit 13.4
-        $run ??= method_exists($case, 'runBare') ? 'runBare' : 'runLifecycle';
+        // PHPUnit 13 announces it itself
+        self::isAtLeast(14) && self::$emitter?->testPreparationStarted($case->valueObjectForEvents());
         try {
-            $case->$run();
+            $case->runLifecycle();
         } finally {
             self::$emitter && self::isEndOfTestsWatched() && self::$emitter->testFinished($case->valueObjectForEvents(), $case->numberOfAssertionsPerformed());
         }

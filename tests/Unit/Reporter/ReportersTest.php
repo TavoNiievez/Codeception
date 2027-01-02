@@ -47,7 +47,7 @@ final class ReportersTest extends UnitTestCase
         return $test;
     }
 
-    private static function observe(HtmlReporter|ReportPrinter $reporter): ResultAggregator
+    private static function observed(HtmlReporter|ReportPrinter $reporter): ResultAggregator
     {
         $result = new ResultAggregator();
         $methods = ['testSuccess' => 'success', 'testFailure' => 'failure', 'testError' => 'error', 'testSkipped' => 'skipped', 'testIncomplete' => 'incomplete', 'testUseless' => 'useless'];
@@ -71,7 +71,7 @@ final class ReportersTest extends UnitTestCase
     public function testPrintsALinePerTest(): void
     {
         $printer = new ReportPrinter([], $this->console());
-        $result = self::observe($printer);
+        $result = self::observed($printer);
         $printer->afterResult(new PrintResultEvent($result));
         foreach (['Success' => ['ok', 'Ok'], 'Failure' => ['fail', 'FAIL'], 'Error' => ['fail', 'ERROR'], 'Skipped' => ['pending', 'Skipped'], 'Incomplete' => ['pending', 'Incomplete'], 'Useless' => ['pending', 'Useless']] as $name => [$style, $text]) {
             self::assertStringContainsString("[$style] " . str_pad("ShopCept: $name", 75, '.') . "$text\n", $this->printed);
@@ -109,7 +109,7 @@ final class ReportersTest extends UnitTestCase
         $suite = new Suite(new EventDispatcher());
         $suite->setName('web');
         $reporter->beforeSuite(new SuiteEvent($suite));
-        $page = $this->page($reporter, self::observe($reporter));
+        $page = $this->page($reporter, self::observed($reporter));
         self::assertSame('Web Tests', $page->querySelector('h3')->textContent);
         self::assertStringContainsString('FAILED (', $page->querySelector('h1')->textContent);
         foreach (['Success', 'Failed', 'Error', 'Skipped', 'Incomplete', 'Useless'] as $kind) {
@@ -208,7 +208,7 @@ final class ReportersTest extends UnitTestCase
 
     public function testTellsWhenThePageCannotBeWritten(): void
     {
-        $this->expectExceptionMessage("Can't write the report");
+        $this->expectExceptionMessageIsOrContains("Can't write the report");
         new HtmlReporter(['html' => "{$this->directory()}/missing/report.html"], $this->console())->afterResult(new PrintResultEvent(new ResultAggregator()));
     }
 }

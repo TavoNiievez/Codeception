@@ -35,7 +35,7 @@ final class RemoteCoverageTest extends UnitTestCase
         $coverage = Coverage::create(['coverage' => 'coverage.serialized'], new Output([]));
         self::assertNull(RemoteCoverage::create($container, ['coverage' => ['enabled' => false]], $coverage));
         $this->expectException(ModuleException::class);
-        $this->expectExceptionMessage('Remote code coverage needs cookies, so the module has to implement ' . Web::class);
+        $this->expectExceptionMessageIsOrContains('Remote code coverage needs cookies, so the module has to implement ' . Web::class);
         RemoteCoverage::create($container, ['coverage' => ['enabled' => true]], $coverage);
     }
 }

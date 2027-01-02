@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Codeception\Internal;
 
 use Codeception\Util\Annotation;
+use PHPUnit\Framework\TestCase;
 
 final class Attributes
 {
@@ -28,6 +29,8 @@ final class Attributes
         'dependsexternalusingshallowclone' => 'depends',
     ];
 
+    private const array SIZES = ['small', 'medium', 'large'];
+
     /** @var array<class-string, array<string, list<mixed>>> */
     private static array $classes = [];
 
@@ -41,7 +44,35 @@ final class Attributes
 
     public static function ofClass(\ReflectionClass $class): array
     {
-        return self::$classes[$class->name] ??= array_diff_key(self::read($class), ['before' => 1, 'after' => 1, 'example' => 1, 'dataprovider' => 1]);
+        if (!isset(self::$classes[$class->name])) {
+            $params = array_diff_key(self::read($class), ['before' => 1, 'after' => 1, 'example' => 1, 'dataprovider' => 1]);
+            $groups = self::groupsOfParents($class, $params['group'] ?? []);
+            self::$classes[$class->name] = ($groups ? ['group' => $groups] : []) + $params;
+        }
+        return self::$classes[$class->name];
+    }
+
+    /**
+     * Since PHPUnit 14, test cases inherit its attributes for groups. The size that is declared closest to the class counts.
+     *
+     * @param list<string> $groups
+     * @return list<string>
+     */
+    private static function groupsOfParents(\ReflectionClass $class, array $groups): array
+    {
+        if (!PhpUnit::isAtLeast(14) || !$class->isSubclassOf(TestCase::class)) {
+            return $groups;
+        }
+        while (($class = $class->getParentClass()) && $class->name !== TestCase::class) {
+            $inherited = [];
+            foreach ($class->getAttributes() as $attribute) {
+                if (preg_match('~^PHPUnit\\\\Framework\\\\Attributes\\\\(Group|Ticket|Small|Medium|Large)$~', $attribute->getName(), $match)) {
+                    array_push($inherited, ...self::values(strtolower($match[1]), $attribute->getArguments()));
+                }
+            }
+            $groups = [...$groups, ...array_diff($inherited, $groups, array_intersect(self::SIZES, $groups) ? self::SIZES : [])];
+        }
+        return $groups;
     }
 
     private static function read(\ReflectionClass|\ReflectionMethod $reflection): array

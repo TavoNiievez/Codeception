@@ -50,7 +50,7 @@ final class Runner
         $this->report = new Report\ConsoleReport($output, $options);
         $this->result = new ResultAggregator($options->failFast);
         $this->dispatcher = new EventDispatcher();
-        PhpUnit::prepare();
+        PhpUnit::prepare($options->isSeedGiven ? $options->seed : null);
     }
 
     public static function limitMemory(int|string|null $limit): void

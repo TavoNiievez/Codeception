@@ -78,7 +78,7 @@ final class FilterTest extends UnitTestCase
     public function testNeedsLists(string $key): void
     {
         $this->expectException(ConfigurationException::class);
-        $this->expectExceptionMessage("`coverage: $key:` should be an array");
+        $this->expectExceptionMessageIsOrContains("`coverage: $key:` should be an array");
         $this->select([$key => 'src/*']);
     }
 }

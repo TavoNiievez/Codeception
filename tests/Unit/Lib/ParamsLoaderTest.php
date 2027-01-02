@@ -75,7 +75,7 @@ final class ParamsLoaderTest extends UnitTestCase
     public function testExplainsWhatIsWrong(string $name, string $content, string $message): void
     {
         $this->expectException(ConfigurationException::class);
-        $this->expectExceptionMessage($message);
+        $this->expectExceptionMessageIsOrContains($message);
         ParamsLoader::load($this->write($name, $content));
     }
 
@@ -86,14 +86,14 @@ final class ParamsLoaderTest extends UnitTestCase
         chmod($file = $this->write($name), 0);
         is_readable($file) && self::markTestSkipped('This user may read every file');
         $this->expectException(ConfigurationException::class);
-        $this->expectExceptionMessage("$name isn't readable");
+        $this->expectExceptionMessageIsOrContains("$name isn't readable");
         ParamsLoader::load($file);
     }
 
     public function testRequiresTheFile(): void
     {
         $this->expectException(ConfigurationException::class);
-        $this->expectExceptionMessage('missing.yml');
+        $this->expectExceptionMessageIsOrContains('missing.yml');
         ParamsLoader::load('missing.yml');
     }
 

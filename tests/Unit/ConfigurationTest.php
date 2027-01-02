@@ -72,7 +72,7 @@ final class ConfigurationTest extends UnitTestCase
     public function testExplainsMistakes(string $yaml, string $message): void
     {
         $this->expectException(ConfigurationException::class);
-        $this->expectExceptionMessage($message);
+        $this->expectExceptionMessageIsOrContains($message);
         $this->load($yaml);
     }
 
@@ -81,14 +81,14 @@ final class ConfigurationTest extends UnitTestCase
         $this->write('tests/web.suite.yml', 'extends: missing.yml');
         $config = $this->load('');
         $this->expectException(ConfigurationException::class);
-        $this->expectExceptionMessage('missing.yml does not exist');
+        $this->expectExceptionMessageIsOrContains('missing.yml does not exist');
         Configuration::suiteSettings('web', $config);
     }
 
     public function testNeedsAFile(): void
     {
         $this->expectException(ConfigurationException::class);
-        $this->expectExceptionMessage('could not be found');
+        $this->expectExceptionMessageIsOrContains('could not be found');
         Configuration::config($this->directory() . '/missing.yml');
     }
 
@@ -97,7 +97,7 @@ final class ConfigurationTest extends UnitTestCase
         chmod($file = $this->write('codeception.yml'), 0);
         is_readable($file) && self::markTestSkipped('This user may read every file');
         $this->expectException(ConfigurationException::class);
-        $this->expectExceptionMessage("codeception.yml isn't readable");
+        $this->expectExceptionMessageIsOrContains("codeception.yml isn't readable");
         Configuration::config($file);
     }
 
@@ -136,7 +136,7 @@ final class ConfigurationTest extends UnitTestCase
         self::assertDirectoryExists(Configuration::outputDir());
         $this->write('file');
         $this->load('paths: {output: file/output}');
-        $this->expectExceptionMessage("can't be created");
+        $this->expectExceptionMessageIsOrContains("can't be created");
         Configuration::outputDir();
     }
 
@@ -147,7 +147,7 @@ final class ConfigurationTest extends UnitTestCase
             $this->write("tests/$file");
         }
         self::assertSame(['inline' => 'inline', 'first' => 'first', 'Web' => 'Web', 'api' => 'api'], Configuration::suites());
-        $this->expectExceptionMessage("Suite 'mobile' could not be found");
+        $this->expectExceptionMessageIsOrContains("Suite 'mobile' could not be found");
         Configuration::suiteSettings('mobile', Configuration::config());
     }
 
@@ -158,7 +158,7 @@ final class ConfigurationTest extends UnitTestCase
         $this->write('tests/late.suite.yml', 'actor: LateTester');
         self::assertSame('LateTester', Configuration::suiteSettings('late', $config)['actor']);
         $this->load('suites: {other: {}}');
-        $this->expectExceptionMessage("Suite 'inline' could not be found");
+        $this->expectExceptionMessageIsOrContains("Suite 'inline' could not be found");
         Configuration::suiteSettings('inline', $config);
     }
 
@@ -227,7 +227,7 @@ final class ConfigurationTest extends UnitTestCase
         self::assertSame(['chrome', 'large', 2, null, 'chrome'], $read('chrome'));
         self::assertSame(['chrome', 'large', 2, 'cloud.test', 'chrome,cloud'], $read('chrome,cloud'));
         self::assertSame(['localhost', 'cloud.test'], [$read('cloud,dev')[3], $read('dev,cloud')[3]]);
-        $this->expectExceptionMessage('Environment safari is not defined for suite web');
+        $this->expectExceptionMessageIsOrContains('Environment safari is not defined for suite web');
         $read('safari');
     }
 
@@ -316,7 +316,7 @@ final class ConfigurationTest extends UnitTestCase
 
     public function testExplainsThatNoProjectIsIncluded(): void
     {
-        $this->expectExceptionMessage('could not be found in "packs/*"');
+        $this->expectExceptionMessageIsOrContains('could not be found in "packs/*"');
         $this->load('include: [packs/*]');
     }
 
@@ -347,7 +347,7 @@ final class ConfigurationTest extends UnitTestCase
     public function testRefusesAnEmptyOutputDirectory(): void
     {
         $this->load("paths: {output: ''}");
-        $this->expectExceptionMessage('Path for output is empty');
+        $this->expectExceptionMessageIsOrContains('Path for output is empty');
         Configuration::outputDir();
     }
 }

@@ -25,7 +25,7 @@ final class DryModulesTest extends UnitTestCase
     public function testTellsWhichActionIsUnknown(): void
     {
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage("Action 'fly' can't be called, no enabled module provides it");
+        $this->expectExceptionMessageIsOrContains("Action 'fly' can't be called, no enabled module provides it");
         new Action('fly')->run(new DryModules(self::container()));
     }
 }

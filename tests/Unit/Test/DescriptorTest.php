@@ -121,7 +121,7 @@ final class DescriptorTest extends UnitTestCase
         self::assertSame([['png' => 'a.png'], []], [$metadata->getReports(), (clone $metadata)->getReports()]);
         $metadata->setServices(['di' => $this]);
         self::assertSame([$this, true, false], [$metadata->getService('di'), $metadata->hasService('di'), $metadata->hasService('other')]);
-        $this->expectExceptionMessage('Service other is not defined');
+        $this->expectExceptionMessageIsOrContains('Service other is not defined');
         $metadata->getService('other');
     }
 }

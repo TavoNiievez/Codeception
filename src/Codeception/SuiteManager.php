@@ -237,7 +237,7 @@ class SuiteManager
                     break;
                 }
                 if ($this->suite->backupsGlobals && $test instanceof Test\TestCaseWrapper) {
-                    $test->getTestCase()->setBackupGlobals(true);
+                    $test->backupsGlobals = true;
                 }
                 $isTestCase = $test instanceof Test\TestCaseWrapper;
                 $outcome = $runner->run($test, $isTestCase ? $fixtures->before($test) : null, $coverage);

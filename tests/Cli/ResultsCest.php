@@ -7,6 +7,7 @@ namespace Tests\Cli;
 use Codeception\Attribute\Examples;
 use Codeception\Example;
 use Codeception\Exception\Skipped;
+use Codeception\Internal\PhpUnit;
 use Tests\Support\CliTester;
 use Tests\Support\Helper\Codecept;
 
@@ -278,9 +279,9 @@ final class ResultsCest
     public function leavesNoEventsInMemory(CliTester $I): void
     {
         $I->amInAProject('suites: {Unit: {}}');
-        $I->writeTest('ATest', 'function testA() { $this->assertTrue((new ReflectionClass(PHPUnit\Event\Facade::emitter()))->isAnonymous()); }');
+        $I->writeTest('ATest', 'function testA() { $this->assertTrue(true); } function testB() { $property = fn($object, $name) => (new ReflectionProperty($object, $name))->getValue($object); $this->assertCount(0, $property($property(PHPUnit\Event\Facade::instance(), "deferringDispatcher"), "events")); }');
         $I->runCodecept('run');
-        $I->seeSuccess();
+        $I->seeInOutput('OK (2 tests, 2 assertions)');
     }
 
     public function getsTheSameResultsWithoutTheAccelerator(CliTester $I): void
@@ -313,14 +314,14 @@ final class ResultsCest
         $I->assertSame(2, substr_count($I->grabOutput(), '[1]'));
     }
 
-    public function ignoresSubscribersOfPhpunit(CliTester $I): void
+    public function notifiesSubscribersOfPhpunitSinceVersion14(CliTester $I): void
     {
         $I->amInAProject("bootstrap: ../subscriber.php\nsuites: {Unit: {}}");
-        $I->writeProjectFile('subscriber.php', '<?php class Quiet implements PHPUnit\Event\Test\PreparedSubscriber { function notify(PHPUnit\Event\Test\Prepared $event): void { echo "[notified]"; } } PHPUnit\Event\Facade::instance()->registerSubscriber(new Quiet());');
+        $I->writeProjectFile('subscriber.php', '<?php class Quiet implements PHPUnit\Event\Test\PreparedSubscriber { function notify(PHPUnit\Event\Test\Prepared $event): void { file_put_contents("notified", ""); } } PHPUnit\Event\Facade::instance()->registerSubscriber(new Quiet());');
         $I->writeTest('ATest', 'function testA() ' . Codecept::PASS);
         $I->runCodecept('run');
         $I->seeSuccess();
-        $I->dontSeeInOutput('[notified]');
+        $I->assertSame(PhpUnit::isAtLeast(14), $I->grabProjectFiles('notified') !== []);
     }
 
     public function tellsSubscribersOfPhpunitThatTestsHaveFinished(CliTester $I): void

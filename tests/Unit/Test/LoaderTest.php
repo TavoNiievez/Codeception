@@ -44,7 +44,7 @@ final class LoaderTest extends UnitTestCase
     public function testRefusesOtherFiles(): void
     {
         $this->expectException(ConfigurationException::class);
-        $this->expectExceptionMessage('notes.txt` is not supported');
+        $this->expectExceptionMessageIsOrContains('notes.txt` is not supported');
         new Loader(['path' => $this->directory() . '/'])->loadTest('notes.txt');
     }
 

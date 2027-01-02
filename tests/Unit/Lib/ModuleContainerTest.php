@@ -39,7 +39,7 @@ final class ModuleContainerTest extends UnitTestCase
         $container = self::container();
         $container->create('Asserts');
         $this->expectException(ModuleException::class);
-        $this->expectExceptionMessage("Module Assert couldn't be connected (did you mean 'Asserts'?)");
+        $this->expectExceptionMessageIsOrContains("Module Assert couldn't be connected (did you mean 'Asserts'?)");
         $container->getModule('Assert');
     }
 
@@ -47,7 +47,7 @@ final class ModuleContainerTest extends UnitTestCase
     public function testTellsHowToGetMissingModules(string $name, string $hint): void
     {
         $this->expectException(ConfigurationException::class);
-        $this->expectExceptionMessage($hint);
+        $this->expectExceptionMessageIsOrContains($hint);
         self::container()->create($name);
     }
 
@@ -103,7 +103,7 @@ final class ModuleContainerTest extends UnitTestCase
     public function testRequiresSettings(): void
     {
         $this->expectException(ModuleConfigException::class);
-        $this->expectExceptionMessage('Options: url are required');
+        $this->expectExceptionMessageIsOrContains('Options: url are required');
         self::container()->create(ConfiguredHelper::class);
     }
 
@@ -148,14 +148,14 @@ final class ModuleContainerTest extends UnitTestCase
     public function testTellsWhichDependencyIsMissing(array $depends, string $message): void
     {
         $this->expectException(ModuleRequireException::class);
-        $this->expectExceptionMessage($message);
+        $this->expectExceptionMessageIsOrContains($message);
         self::container(['config' => [NeedyHelper::class => ['depends' => $depends]]])->create(NeedyHelper::class);
     }
 
     public function testOptionalArgumentsDontMakeADependencyOptional(): void
     {
         $this->expectException(ModuleRequireException::class);
-        $this->expectExceptionMessage('set the first');
+        $this->expectExceptionMessageIsOrContains('set the first');
         self::container()->create(NeedsOneHelper::class);
     }
 

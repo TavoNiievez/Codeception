@@ -66,7 +66,7 @@ final class SelfUpdateTest extends UnitTestCase
 
     public function testInstallsNoOlderReleaseWhenTheServerFails(): void
     {
-        $this->expectExceptionMessage('6.101.0/codecept.phar.sha256 was not expected');
+        $this->expectExceptionMessageIsOrContains('6.101.0/codecept.phar.sha256 was not expected');
         $this->update($this->write('codecept.phar'), pending: ['6.101.0']);
     }
 

@@ -46,3 +46,8 @@ parameters:
             path: src/Codeception/Internal/PhpUnit.php
             message: '~DeepCopy\\DeepCopy|DeepCloner~'
             reportUnmatched: false
+        # only runs with PHPUnit 14, which needs PHP 8.5
+        -
+            identifiers: [class.notFound, method.notFound]
+            path: src/Codeception/Internal/PhpUnitProperty.php
+            reportUnmatched: false

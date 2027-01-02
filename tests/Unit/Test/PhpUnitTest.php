@@ -45,7 +45,7 @@ final class PhpUnitTest extends UnitTestCase
                 }
             }
         }
-        unset($found['PhpUnit'], $found['PhpUnitAccelerator']);
+        unset($found['PhpUnit'], $found['PhpUnitAccelerator'], $found['PhpUnitProperty'], $found['RecordsEvents'], $found['AnyInvokedCount']);
         ksort($found);
         self::assertSame([
             'Descriptor' => [SelfDescribing::class],

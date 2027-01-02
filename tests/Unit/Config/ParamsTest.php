@@ -89,7 +89,7 @@ final class ParamsTest extends UnitTestCase
     {
         self::assertIsArray(Params::parseYaml($yaml, null));
         $this->expectException(ParseException::class);
-        $this->expectExceptionMessage('The reserved indicator "%" cannot start a plain scalar');
+        $this->expectExceptionMessageIsOrContains('The reserved indicator "%" cannot start a plain scalar');
         Params::parseYaml($yaml, self::PARAMS);
     }
 

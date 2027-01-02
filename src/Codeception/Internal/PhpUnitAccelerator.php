@@ -11,14 +11,18 @@ final class PhpUnitAccelerator
     public static function start(): bool
     {
         try {
+            // the replaced emitter still sends the end of tests, which would pile up
+            $dispatcher = new \ReflectionMethod(Facade::class, 'deferredDispatcher')->invoke(Facade::instance());
+            $dispatcher->flush();
+            if (method_exists($dispatcher, 'requires')) {
+                return true; // since PHPUnit 14, events that nothing receives aren't created any more now
+            }
             $property = new \ReflectionProperty(Facade::class, 'emitter');
             $type = $property->getType();
             $emitter = $type instanceof \ReflectionNamedType && interface_exists($type->getName()) ? self::silent(new \ReflectionClass($type->getName())) : null;
             if (!$emitter || $property->isStatic() || $property->isReadOnly()) {
                 return false;
             }
-            // the replaced emitter still sends the end of tests, which would pile up
-            new \ReflectionMethod(Facade::class, 'deferredDispatcher')->invoke(Facade::instance())->flush();
             $property->setValue(Facade::instance(), $emitter);
             return Facade::emitter() === $emitter;
         } catch (\Throwable) {

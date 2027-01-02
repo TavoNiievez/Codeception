@@ -6,6 +6,7 @@ namespace Tests\Cli;
 
 use Codeception\Attribute\Examples;
 use Codeception\Example;
+use Codeception\Internal\PhpUnit;
 use Codeception\Util\FileSystem;
 use Tests\Support\CliTester;
 use Tests\Support\Helper\Codecept;
@@ -363,5 +364,15 @@ final class CoverageCest
     {
         $I->runCodecept('run', 'Unit', 'CalculatorTest', '--coverage-html', '-o', 'coverage: low_limit: 20', '-o', 'coverage: high_limit: 50');
         $I->assertStringContainsString('20% to 50%', html_entity_decode(strip_tags($I->grabProjectFile('tests/_output/coverage/index.html'))));
+    }
+
+    public function coversCodeWithProperties(CliTester $I): void
+    {
+        PhpUnit::isAtLeast(14) || throw new \PHPUnit\Framework\SkippedWithMessageException('Needs PHPUnit 14');
+        $I->amInAProject("coverage: {enabled: true, include: [src/*]}\nsuites: {Unit: {}}");
+        $I->writeProjectFile('src/Half.php', "<?php\nclass Half {\nfunction of(int \$a): float {\nif (\$a > 5) {\nreturn \$a / 2;\n}\nreturn \$a * 0.5;\n}\n}");
+        $I->writeTest('HalfTest', 'static function setUpBeforeClass(): void { require_once __DIR__ . "/../../src/Half.php"; } #[PHPUnit\Framework\Attributes\Property] function testHalf(int $a): void { $this->assertEquals($a, 2 * (new Half())->of($a)); }');
+        $I->runCodecept('run', '--coverage-text');
+        $I->seeInOutput('Lines:    100.00% (3/3)');
     }
 }

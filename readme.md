@@ -48,7 +48,7 @@ For unit testing you can stay on classic PHPUnit tests, as Codeception can run t
 composer require "codeception/codeception" --dev
 ```
 
-Codeception 6 requires PHP 8.4 and PHPUnit 12.5 or 13.4 and later. Modules whose releases only accept Codeception 5 work as well, given an alias:
+Codeception 6 requires PHP 8.4 and PHPUnit 13.4 or later. PHPUnit 14 requires PHP 8.5 and, for now, [an alias](CHANGELOG-6.x.md). Modules whose releases only accept Codeception 5 work as well, given an alias:
 
 ```bash
 composer require --dev "codeception/codeception:6.0.0-RC3 as 5.4.0" codeception/module-redis

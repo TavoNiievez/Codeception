@@ -174,7 +174,7 @@ final class Coverage
             $this->remoteReports || throw $e;
             return; // a remote server doesn't need a driver on this side
         }
-        $facade = class_exists(Report\Facade::class) ? Report\Facade::fromObject($coverage) : null;
+        $facade = Report\Facade::fromObject($coverage);
         $generator = ', <a href="https://codeception.com">Codeception</a> and <a href="https://phpunit.de/">PHPUnit</a>';
         $version = PhpUnit::version();
         $problem = null;
@@ -184,12 +184,12 @@ final class Coverage
                 is_dir(dirname($path)) || @mkdir(dirname($path), 0o777, true);
                 match ($type) {
                     'coverage-text' => @file_put_contents($path, $this->text(colors: false)) !== false || throw new ConfigurationException("Can't write the report to $path"),
-                    'coverage-html' => $facade ? $facade->renderHtml($path, $generator, null, $this->thresholds()) : self::process(Report\Html\Facade::class, $coverage, $path, $generator, null, $this->thresholds()),
-                    'coverage-xml' => $facade ? $facade->renderClover($path) : self::process(Report\Clover::class, $coverage, $path),
-                    'coverage-cobertura' => $facade ? $facade->renderCobertura($path) : self::process(Report\Cobertura::class, $coverage, $path),
-                    'coverage-crap4j' => $facade ? $facade->renderCrap4j($path) : self::process(Report\Crap4j::class, $coverage, $path),
-                    'coverage-phpunit' => $facade ? $facade->renderXml($path, true, new Runtime(), new \DateTimeImmutable(), $version, Version::id(), $coverage->driverInformation()['name'], $coverage->driverInformation()['version']) : self::process(Report\Xml\Facade::class, $coverage, $path, $version),
-                    default => class_exists(Report\PHP::class) ? new Report\PHP()->process($coverage, $path) : new Serializer()->serialize($path, $coverage),
+                    'coverage-html' => $facade->renderHtml($path, $generator, null, $this->thresholds()),
+                    'coverage-xml' => $facade->renderClover($path),
+                    'coverage-cobertura' => $facade->renderCobertura($path),
+                    'coverage-crap4j' => $facade->renderCrap4j($path),
+                    'coverage-phpunit' => $facade->renderXml($path, true, new Runtime(), new \DateTimeImmutable(), $version, Version::id(), $coverage->driverInformation()['name'], $coverage->driverInformation()['version']),
+                    default => new Serializer()->serialize($path, $coverage),
                 };
                 $name = ['coverage' => 'Serialized', 'coverage-html' => 'HTML', 'coverage-xml' => 'XML', 'coverage-phpunit' => 'PHPUnit'][$type] ?? ucfirst(substr($type, strlen('coverage-')));
                 $output->line("$name report generated in " . basename($path));
@@ -200,12 +200,6 @@ final class Coverage
         $problem && throw $problem;
     }
 
-    /** Before php-code-coverage 14, each report is a class of its own that takes the coverage itself. */
-    private static function process(string $report, CodeCoverage $coverage, string|bool $target, mixed ...$arguments): mixed
-    {
-        return new \ReflectionMethod($report, 'process')->invoke(new $report(...$arguments), $coverage, $target);
-    }
-
     private function thresholds(): Report\Thresholds
     {
         return Report\Thresholds::from($this->settings['low_limit'] ?? 35, $this->settings['high_limit'] ?? 70);
@@ -213,9 +207,7 @@ final class Coverage
 
     private function text(bool $colors): string
     {
-        $options = [$this->thresholds(), $this->showsUncovered, (bool) ($this->settings['show_only_summary'] ?? false)];
-        return class_exists(Report\Facade::class)
-            ? Report\Facade::fromObject($this->total())->renderText(null, ...[...$options, $colors])
-            : self::process(Report\Text::class, $this->total(), $colors, ...$options);
+        $showsOnlySummary = (bool) ($this->settings['show_only_summary'] ?? false);
+        return Report\Facade::fromObject($this->total())->renderText(null, $this->thresholds(), $this->showsUncovered, $showsOnlySummary, $colors);
     }
 }

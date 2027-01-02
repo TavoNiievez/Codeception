@@ -7,6 +7,7 @@ namespace Codeception\Test\Loader;
 use Codeception\Exception\InvalidTestException;
 use Codeception\Internal\Attributes;
 use Codeception\Internal\PhpUnit;
+use Codeception\Internal\PhpUnitProperty;
 use Codeception\Internal\TestCaseMethods;
 use Codeception\Lib\Parser;
 use Codeception\Test\DataProvider;
@@ -44,7 +45,9 @@ class Unit implements LoaderInterface
                     continue;
                 }
                 $params = Attributes::ofMethod($reflection, $method->name);
-                $sets = isset($params['example']) || isset($params['dataprovider']) ? self::dataFor($method, $reflection) : null;
+                // PHPUnit checks the data of a property together with the examples that it generates
+                $hasData = (isset($params['example']) || isset($params['dataprovider'])) && !PhpUnitProperty::isOne($method);
+                $sets = $hasData ? self::dataFor($method, $reflection) : null;
                 if ($sets === [] && array_any($method->getAttributes(), self::skipsWhenEmpty(...))) {
                     $params['skip'] = ['The data provider returned nothing'];
                 }
@@ -73,6 +76,7 @@ class Unit implements LoaderInterface
         return $method->isPublic() && !$method->isAbstract() && (
             str_starts_with($method->name, 'test')
             || $method->getAttributes(\PHPUnit\Framework\Attributes\Test::class)
+            || PhpUnitProperty::isOne($method)
             || preg_match('~\*\h*@test\b~', (string) $method->getDocComment())
         );
     }

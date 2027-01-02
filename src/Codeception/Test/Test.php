@@ -13,9 +13,7 @@ use Codeception\Test\Interfaces\Reported;
 use Codeception\TestInterface;
 use SebastianBergmann\CodeCoverage\Test\Target\TargetCollection;
 use SebastianBergmann\CodeCoverage\Test\TestSize;
-use SebastianBergmann\CodeCoverage\Test\TestSize\TestSize as LegacyTestSize;
 use SebastianBergmann\CodeCoverage\Test\TestStatus;
-use SebastianBergmann\CodeCoverage\Test\TestStatus\TestStatus as LegacyTestStatus;
 
 abstract class Test implements TestInterface, Descriptive, Reported, KnownToPhpUnit
 {
@@ -75,7 +73,7 @@ abstract class Test implements TestInterface, Descriptive, Reported, KnownToPhpU
             $size = array_find(['large', 'medium', 'small'], fn(string $size) => in_array($size, $this->getMetadata()->getGroups(), true)) ?? 'unknown';
             PhpCodeCoverageFactory::build()->start(
                 Descriptor::getTestSignatureUnique($this) ?: static::class,
-                class_exists(LegacyTestSize::class) ? LegacyTestSize::$size() : TestSize::from($size),
+                TestSize::from($size),
             );
         }
     }
@@ -84,11 +82,9 @@ abstract class Test implements TestInterface, Descriptive, Reported, KnownToPhpU
     {
         $covered = $this->getLinesToBeCovered();
         if ($covered !== false) {
-            $name = $status === self::STATUS_OK ? 'success' : 'failure';
             PhpCodeCoverageFactory::build()->stop(
                 true,
-                // an enumeration since php-code-coverage 14
-                class_exists(LegacyTestStatus::class) ? LegacyTestStatus::$name() : TestStatus::from($name),
+                $status === self::STATUS_OK ? TestStatus::Success : TestStatus::Failure,
                 TargetCollection::fromArray(array_values($covered)),
                 TargetCollection::fromArray(array_values($this->getLinesToBeUsed())),
                 $time,

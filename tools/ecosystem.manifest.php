@@ -62,12 +62,12 @@ return [
         'symfony-module-tests' => [
             'branch' => '8.2', 'modules' => ['module-symfony'],
             // the event profiler needs symfony/stopwatch, which it got through the linters that the harness leaves out
-            'require' => ['phpunit/phpunit' => '^12.5', 'symfony/stopwatch' => '*'],
+            'require' => ['phpunit/phpunit' => '^13.5', 'symfony/stopwatch' => '*'],
             'install' => ['composer update -n --no-progress', 'php bin/console doctrine:schema:update --force', 'php bin/console doctrine:fixtures:load --quiet', 'APP_ENV=test php bin/console cache:warmup'],
             'run' => "$codecept Functional",
         ],
         'laravel-module-tests' => [
-            'branch' => '12.x', 'modules' => ['module-laravel'], 'require' => ['phpunit/phpunit' => '^12.5'],
+            'branch' => '12.x', 'modules' => ['module-laravel'], 'require' => ['phpunit/phpunit' => '^13.5'],
             'install' => ['composer update -n --no-progress', 'cp .env.testing .env', 'php artisan config:cache', 'touch database/database.sqlite', 'php artisan migrate --seed --env=testing --force'],
             'run' => "$codecept Functional",
         ],
@@ -99,7 +99,7 @@ return [
             'run' => ['php vendor/bin/codecept build', "$codecept unit --filter 'test(Construct|Parts|Start|SetOptions|Name|Setters|Initialize)$'"],
         ],
         'VisualCeption' => [
-            'require' => ['phpunit/phpunit' => '^12.5', 'codeception/module-webdriver' => '^4.0'],
+            'require' => ['phpunit/phpunit' => '^13.5', 'codeception/module-webdriver' => '^4.0'],
             'run' => [
                 'php vendor/bin/codecept build -c tests/integration/',
                 // port 4444 belongs to Selenium

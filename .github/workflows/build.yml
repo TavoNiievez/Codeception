@@ -48,20 +48,20 @@ jobs:
   tests:
     name: PHP ${{ matrix.php }}, PHPUnit ${{ matrix.phpunit }}${{ matrix.flags && format(', {0}', matrix.flags) || '' }}${{ matrix.os != 'ubuntu-latest' && format(', {0}', matrix.os) || '' }}
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    # PHPUnit 14 is not released yet
+    continue-on-error: ${{ matrix.os == 'windows-latest' || matrix.phpunit == '14' }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
         php: ['8.4', '8.5', '8.6']
-        phpunit: ['12.5', '13']
+        phpunit: ['13', '14']
         # without it GitHub merges the entries below into the combinations above
         flags: ['']
+        exclude:
+          - php: '8.4'
+            phpunit: '14'
         include:
-          - os: ubuntu-latest
-            php: '8.4'
-            phpunit: '12.5'
-            flags: --prefer-lowest
           - os: ubuntu-latest
             php: '8.4'
             phpunit: '13'
@@ -85,9 +85,17 @@ jobs:
           ini-values: ${{ env.PHP_INI_VALUES }}
           tools: composer:v2
 
+      # codeception/stub and codeception/lib-asserts don't accept it yet
+      - name: Allow PHPUnit 14
+        if: matrix.phpunit == '14'
+        run: |
+          composer config minimum-stability dev
+          composer config prefer-stable true
+          composer require --no-update "phpunit/phpunit:14.0.x-dev as 13.99.0"
+
       - name: Install dependencies
         shell: bash # composer.bat, which other shells call on Windows, loses the ^ of the constraint
-        run: composer update --with "phpunit/phpunit:^${{ matrix.phpunit }}" ${{ matrix.flags }} --no-interaction --no-progress --ansi
+        run: composer update ${{ matrix.phpunit != '14' && format('--with "phpunit/phpunit:^{0}"', matrix.phpunit) || '' }} ${{ matrix.flags }} --no-interaction --no-progress --ansi
 
       - name: A failing test fails the run
         shell: bash

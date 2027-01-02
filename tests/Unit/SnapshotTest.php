@@ -36,7 +36,7 @@ final class SnapshotTest extends UnitTestCase
         self::assertStringEqualsFile($this->file(), "{\n    \"tea\": 5,\n    \"url\": \"a/ü\"\n}");
         new PricesSnapshot(['tea' => 5, 'url' => 'a/ü'])->assert();
         $this->expectException(AssertionFailedError::class);
-        $this->expectExceptionMessage("Snapshot doesn't match real data");
+        $this->expectExceptionMessageIsOrContains("Snapshot doesn't match real data");
         new PricesSnapshot(['tea' => 6])->assert();
     }
 
