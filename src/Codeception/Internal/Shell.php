@@ -5,13 +5,20 @@ declare(strict_types=1);
 namespace Codeception\Internal;
 
 use Codeception\Configuration;
+use Codeception\Exception\ConfigurationException;
 use Codeception\Lib\Console\Output;
 
 final class Shell
 {
+    public static function requirePsySh(): void
+    {
+        class_exists(\Psy\Shell::class) || throw new ConfigurationException("The interactive shell needs psy/psysh, which Codeception 6 no longer installs. Run:\n  composer require --dev psy/psysh");
+    }
+
     /** @param array<string, mixed> $vars */
     public static function start(string $title, array $vars, Output $output, ?object $context = null): void
     {
+        self::requirePsySh();
         $hints = [...isset($vars['I']) ? ['$I-> to launch commands'] : [], ...$context ? ['$this-> to access the current ' . ($context instanceof \PHPUnit\Framework\TestCase ? 'test' : 'object')] : [], 'exit to exit'];
         $handler = function_exists('pcntl_signal_get_handler') ? pcntl_signal_get_handler(SIGINT) : null;
         $configuration = new \Psy\Configuration([

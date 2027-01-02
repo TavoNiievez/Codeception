@@ -118,6 +118,19 @@ final class ShellCest
         $I->dontSeeProjectFile('late');
     }
 
+    public function isOptional(CliTester $I): void
+    {
+        $I->willPrepend('<?php (require ' . var_export(codecept_root_dir('vendor/autoload.php'), true) . ')->setPsr4("Psy\\\\", []);');
+        $I->writeProjectFile('tests/Unit/PauseCest.php', '<?php class PauseCest { function test() { codecept_pause(); } }');
+        $I->runCodecept('run', 'Unit', 'PauseCest');
+        $I->seeSuccess();
+        foreach ([['run', 'Unit', 'PauseCest', '--debug'], ['console', 'Unit']] as $arguments) {
+            $I->runCodecept(...$arguments);
+            $I->seeFailure();
+            $I->seeInOutput("The interactive shell needs psy/psysh, which Codeception 6 no longer installs. Run:\n  composer require --dev psy/psysh");
+        }
+    }
+
     public function ignoresTheConfigurationOfPsysh(CliTester $I): void
     {
         $I->writeProjectFile('.psysh.php', '<?php return ["usePcntl" => true];');

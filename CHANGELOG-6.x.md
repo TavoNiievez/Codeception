@@ -1,5 +1,9 @@
 #### Unreleased
 
+**Dependencies:**
+
+* `psy/psysh` is no longer installed with Codeception. Projects that use `$I->pause()` or `codecept console` need `composer require --dev psy/psysh`. The phar and the Docker images contain it
+
 **Less memory:**
 
 * Passed tests also free the objects with a text of their own that they gave to steps, such as Doctrine entities with `__toString()`, and with them the entity manager. Codeception doesn't ask them for their text, as this runs code of the project once the test is over ([#6956](https://github.com/Codeception/Codeception/pull/6956), [Codeception/module-doctrine#15](https://github.com/Codeception/module-doctrine/issues/15))
@@ -79,7 +83,7 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 **How to upgrade:**
 
 1. Stay on Codeception 5.4 and update everything else first: PHP 8.4, PHPUnit 12.5 and Symfony 7.4. Version 5.4 supports all of them, so what fails now has nothing to do with version 6. Most changes in tests come from PHPUnit: version 12 has no `withConsecutive()`, `getMockForAbstractClass()` and `setMethods()` any more, and ignores annotations such as `@before`, `@after` and `@requires` without a word. Use the attributes instead
-2. Then require Codeception 6, and `behat/gherkin` if the project has `.feature` files. The first run builds the classes of the actors again
+2. Then require Codeception 6, `behat/gherkin` if the project has `.feature` files, and `psy/psysh` if it uses `$I->pause()` or `codecept console`. The first run builds the classes of the actors again
 3. Look through this list if you have extensions or reporters of your own, code coverage, shards, test cases that extend `PHPUnit\Framework\TestCase` with `#[BeforeClass]`, or scripts that read `_output/failed` or names of tests
 4. If a base class prepares something in `setUp()` that `_before()` of its subclasses needs, rename this method to `_setUp()` and call `parent::_setUp()` in it. `_before()` runs before `setUp()` now, and nothing tells that the order has changed. `_setUp()` keeps the order of version 5, and works with both versions
 5. If a helper, an extension or a base class of tests could not be found, its namespace doesn't match its directory. Add the namespace to `autoload-dev` in `composer.json`, such as `"psr-4": {"tests\\codeception\\": "tests/codeception/"}`, and run `composer dump-autoload`

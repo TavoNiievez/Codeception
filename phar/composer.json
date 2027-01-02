@@ -20,7 +20,8 @@
         "codeception/module-rest": "*",
         "codeception/module-sequence": "*",
         "codeception/module-soap": "*",
-        "codeception/module-webdriver": "*"
+        "codeception/module-webdriver": "*",
+        "psy/psysh": "^0.12.19"
     },
     "config": {
         "platform": {

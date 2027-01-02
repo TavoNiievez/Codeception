@@ -57,7 +57,8 @@ RUN --mount=type=bind,target=/tmp/codeception \
         codeception/module-rest \
         codeception/module-sequence \
         codeception/module-soap \
-        codeception/module-webdriver; \
+        codeception/module-webdriver \
+        psy/psysh; \
     composer update --no-dev --prefer-dist --no-interaction --optimize-autoloader --apcu-autoloader; \
     ln -s /codecept/vendor/bin/codecept /usr/local/bin/codecept; \
     mkdir /project;

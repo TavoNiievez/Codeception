@@ -38,6 +38,7 @@ class Console extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
+        Shell::requirePsySh();
         $output = $output instanceof Output ? $output : new Output();
         Debug::setOutput($output);
         $config = $this->loadConfig($input);

@@ -62,6 +62,12 @@ Projects with `.feature` files also need:
 composer require --dev behat/gherkin
 ```
 
+The interactive shell, which `$I->pause()` and `codecept console` start, needs:
+
+```bash
+composer require --dev psy/psysh
+```
+
 PHPUnit is part of the installation. Projects that have no unit tests and don't use its assertions, which most modules do, can leave it out in their `composer.json`:
 
 ```json
