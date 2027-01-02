@@ -116,6 +116,18 @@ final class CoverageCest
         $I->assertSame('1/1', $this->covered($I, 'Calculator'));
     }
 
+    public function getsReportsFromARemoteServer(CliTester $I): void
+    {
+        $I->startServer();
+        $I->runCodecept('run', 'Web', '--coverage-xml', '--coverage-html', '--coverage-crap4j', '--coverage-cobertura', '--coverage-phpunit', '-o', 'coverage: remote: true');
+        $I->seeSuccess();
+        $I->assertSame('1/1', $this->covered($I, 'Calculator', 'tests/_output/Web.remote.coverage.xml'));
+        $I->assertStringContainsString('Calculator', $I->grabProjectFile('tests/_output/Web.remote.coverage/index.html'));
+        $I->assertStringContainsString('add', $I->grabProjectFile('tests/_output/Web.remote.crap4j.xml'));
+        $I->assertMatchesRegularExpression('~<coverage line-rate=.*Calculator~s', $I->grabProjectFile('tests/_output/Web.remote.cobertura.xml'));
+        $I->assertStringContainsString('Calculator', $I->grabProjectFile('tests/_output/Web.remote.coverage-phpunit/index.xml'));
+    }
+
     private function startApplication(CliTester $I): void
     {
         $I->writeProjectFile('index.php', <<<'PHP'

@@ -5,7 +5,7 @@
 * PHPUnit 14 is supported, which needs PHP 8.5. PHP 8.4 and frameworks that don't accept it yet get PHPUnit 13.4.7 or later, as before
 * PHPUnit 12 and php-code-coverage 12 are no longer supported. Codeception 5.4 supports PHPUnit 13 as well, so update PHPUnit before Codeception
 * Until `codeception/stub` and `codeception/lib-asserts` accept PHPUnit 14, it needs an alias in `composer.json` of the project: `"phpunit/phpunit": "14.0.x-dev as 13.99.0"`, and `"minimum-stability": "dev"` with `"prefer-stable": true` until it is released
-* Remote code coverage (`remote: true`) doesn't work until c3 supports php-code-coverage 14, as PHPUnit 12 was the last version with the one before it. Coverage of a server without this option works
+* Remote code coverage (`remote: true`) works with php-code-coverage 14. Until now it needed PHPUnit 12. The server needs this version of Codeception as well, and c3 2.9
 
 **New with PHPUnit 14:**
 
@@ -132,7 +132,6 @@ The core has been rewritten from scratch. Projects, modules and extensions of Co
 * Coverage leaves out `src/A.php` for the pattern `src/*/*.php`, knows no wildcard except for `*`, and covers hidden files. `#[CoversClass]` with a class that doesn't exist causes a warning, and `strict_covers_annotation` has an effect, except for medium and large tests
 * The static analysis of covered files is cached in the directory for temporary files
 * Data of c3 is removed before each suite, so parallel runs need a server each
-* Remote code coverage (`remote: true`) doesn't work until c3 supports php-code-coverage 14
 * Test cases in JUnit reports have the attribute `classname`, like those of PHPUnit. Jenkins and GitLab identify tests by it, so their history starts anew once
 * The HTML report shows all reports that modules attach to a test, as links to files or as text, not only `html` and `png`
 * JUnit reports leave out suites without tests, and contain each failure of a test with conditional assertions

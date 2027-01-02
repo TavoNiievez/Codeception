@@ -176,7 +176,6 @@ final class Coverage
         }
         $facade = Report\Facade::fromObject($coverage);
         $generator = ', <a href="https://codeception.com">Codeception</a> and <a href="https://phpunit.de/">PHPUnit</a>';
-        $version = PhpUnit::version();
         $problem = null;
         foreach (array_filter($this->reports) as $type => $file) {
             $path = codecept_is_path_absolute($file) ? $file : $directory . $file;
@@ -188,7 +187,7 @@ final class Coverage
                     'coverage-xml' => $facade->renderClover($path),
                     'coverage-cobertura' => $facade->renderCobertura($path),
                     'coverage-crap4j' => $facade->renderCrap4j($path),
-                    'coverage-phpunit' => $facade->renderXml($path, true, new Runtime(), new \DateTimeImmutable(), $version, Version::id(), $coverage->driverInformation()['name'], $coverage->driverInformation()['version']),
+                    'coverage-phpunit' => self::renderXml($coverage, $path),
                     default => new Serializer()->serialize($path, $coverage),
                 };
                 $name = ['coverage' => 'Serialized', 'coverage-html' => 'HTML', 'coverage-xml' => 'XML', 'coverage-phpunit' => 'PHPUnit'][$type] ?? ucfirst(substr($type, strlen('coverage-')));
@@ -198,6 +197,13 @@ final class Coverage
             }
         }
         $problem && throw $problem;
+    }
+
+    /** @param non-empty-string $target */
+    public static function renderXml(CodeCoverage $coverage, string $target): void
+    {
+        $driver = $coverage->driverInformation();
+        Report\Facade::fromObject($coverage)->renderXml($target, true, new Runtime(), new \DateTimeImmutable(), PhpUnit::version(), Version::id(), $driver['name'], $driver['version']);
     }
 
     private function thresholds(): Report\Thresholds
